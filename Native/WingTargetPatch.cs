@@ -57,16 +57,18 @@ namespace WingCommand
             }
             WeaponStation best = null;
             float opportunity = 0f;
+            bool waitingForAlliedAttacks = false;
             for (int i = 0; i < stationList.Count; i++)
             {
                 WeaponStation w = stationList[i];
                 if (!WingService.UsableBy(m, doctrine, w)) continue;
-                float value = CombatAI.AnalyzeTarget(w, a, tracking, 0f, -1f, 100f).opportunity;
+                float value = CombatAI.AnalyzeTarget(w, a, tracking, out bool waiting, 0f, -1f, 100f).opportunity;
                 if (value <= opportunity) continue;
                 opportunity = value;
+                waitingForAlliedAttacks = waiting;
                 best = w;
             }
-            if (best != null) __result = new CombatAI.TargetSearchResults(target, best, opportunity, __result.outOfAmmo);
+            if (best != null) __result = new CombatAI.TargetSearchResults(target, best, opportunity, __result.outOfAmmo, waitingForAlliedAttacks);
             wing.Veto(a, ref __result);
         }
     }

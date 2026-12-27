@@ -268,6 +268,7 @@ namespace WingCommand
                     : m.Brain.Mind.Current == BehaviourId.Defend ? MemberDuty.Defending
                     : m.Settle != null ? MemberDuty.Settled
                     : m.OnGround ? MemberDuty.Grounded
+                    : IsAwacs(m) ? MemberDuty.Awacs
                     : MemberDuty.Formation;
                 float ammo = AmmoFraction(m.Aircraft);
                 into[n++] = SnapshotBuilder.Member(m.Aircraft.persistentID.Id, m.Seat, (byte)m.Brain.Mind.Current, duty,

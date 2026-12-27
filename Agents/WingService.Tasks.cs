@@ -6,6 +6,7 @@ namespace WingCommand
     internal sealed partial class WingService
     {
         public readonly WingPlanner Planner = new WingPlanner();
+        private readonly bool[] awacsElements = new bool[ElementRoster.MaxElements];
 
         /// <summary>An anchor below this is on the surface: a task's lead starts from the wing instead.</summary>
         public static float AnchorAirborneHeight = 5f;
@@ -14,10 +15,101 @@ namespace WingCommand
         /// reason.</summary>
         public OrderResult Order(WingTask task) => OrderElement(0, task);
 
+        /// <summary>Whether element <paramref name="e"/> currently flies a dedicated AWACS station task.</summary>
+        public bool IsAwacsElement(int e)
+        {
+            if (e < 0 || e >= ElementRoster.MaxElements) return false;
+            if (e > 0 && !Roster.InUse(e)) return false;
+            WingPlanner p = PlannerOf(e);
+            return p != null && p.Active && p.Current != null && p.Current.Awacs;
+        }
+
+        public bool IsAwacs(WingMember m) => m != null && !m.Released && m.Alive && IsAwacsElement(ElementOf(m));
+
+        public bool HasActiveAwacs
+        {
+            get
+            {
+                foreach (WingMember m in Members)
+                    if (IsAwacs(m)) return true;
+                return false;
+            }
+        }
+
+        public bool HasNonAwacsMembers
+        {
+            get
+            {
+                foreach (WingMember m in Members)
+                    if (!m.Released && m.Alive && !IsAwacs(m)) return true;
+                return false;
+            }
+        }
+
+        public WingMember ActiveAwacsSpeaker()
+        {
+            foreach (WingMember m in Members)
+                if (IsAwacs(m) && !m.OnGround) return m;
+            return null;
+        }
+
+        /// <summary>Locks an element onto exclusive non-combat AWACS duty: disengages any fight, holds fire, forces radar on,
+        /// and promotes an active jammer to continuous mode.</summary>
+        public void ActivateAwacsElement(int e)
+        {
+            if (e >= 0 && e < awacsElements.Length) awacsElements[e] = true;
+            if (e > 0) SetDoctrine(WingDoctrine.Reserve, e);
+            foreach (WingMember m in Members)
+            {
+                if (m.Released || ElementOf(m) != e) continue;
+                if (m.Engaged) TakeBack(m, TransitionReason.Commanded);
+                SetMemberAxis(m, DoctrineAxis.Targets, (byte)TargetPolicy.Hold);
+                SetMemberAxis(m, DoctrineAxis.Radar, (byte)RadarPolicy.On);
+                if (!float.IsNaN(m.JamUntil)) m.JamUntil = float.PositiveInfinity;
+            }
+        }
+
+        private void CleanupAwacsEnding(int e, bool clearMemberOverrides)
+        {
+            if (e < 0 || e >= awacsElements.Length || (!awacsElements[e] && !IsAwacsElement(e))) return;
+            awacsElements[e] = false;
+            foreach (WingMember m in Members)
+            {
+                if (ElementOf(m) != e) continue;
+                if (float.IsPositiveInfinity(m.JamUntil)) m.JamUntil = missionTime + EcmSeconds;
+                if (clearMemberOverrides && (object)m.Aircraft != null)
+                    Settings.Members.Forget(m.Aircraft.persistentID.Id);
+            }
+            if (clearMemberOverrides && e > 0)
+            {
+                if (Roster.Name(e) == "AWACS") Roster.ClearName(e);
+                Settings.Forget(e);
+            }
+        }
+
+        /// <summary>Updates the orbit radius of active AWACS elements (all when <paramref name="element"/> &lt; 0).</summary>
+        public int SetAwacsOrbitRadius(float radiusMetres, int element = -1)
+        {
+            float r = AwacsRules.ClampOrbitRadius(radiusMetres);
+            int updated = 0;
+            for (int e = 0; e < ElementRoster.MaxElements; e++)
+            {
+                if (element >= 0 && e != element) continue;
+                if (!IsAwacsElement(e)) continue;
+                WingPlanner p = PlannerOf(e);
+                if (p?.Current == null) continue;
+                p.Current.OrbitRadius = r;
+                updated++;
+            }
+            return updated;
+        }
+
         /// <summary>Gives element <paramref name="e"/> a task (spec WMC program §3.3); an element other than A forms on its own
         /// lead, started at its members.</summary>
         public OrderResult OrderElement(int e, WingTask task, TransitionReason reason = TransitionReason.Commanded)
         {
+            if (task == null || !task.Awacs)
+                CleanupAwacsEnding(e, clearMemberOverrides: true);
             if (e > 0)
             {
                 // Review P2 I3: an element's Form is its return to A.
@@ -87,7 +179,7 @@ namespace WingCommand
         {
             Aircraft p = Player;
             if (!Flying(p) || IsMember(p)) return default;
-            return new AnchorSample { Pos = p.GlobalPosition().ToVec3(), Vel = p.rb != null ? p.rb.velocity.ToVec3() : Vec3.Zero, Present = true };
+            return new AnchorSample { Pos = p.GlobalPosition().ToVec3(), Vel = p.rb != null ? p.rb.linearVelocity.ToVec3() : Vec3.Zero, Present = true };
         }
 
         /// <summary>What the planner sees: members (those recovering apart), the anchor, the airborne members' mean
@@ -140,7 +232,7 @@ namespace WingCommand
             {
                 s.AnchorPresent = true;
                 s.AnchorPos = u.GlobalPosition().ToVec3();
-                s.AnchorVel = u.rb != null ? u.rb.velocity.ToVec3() : Vec3.Zero;
+                s.AnchorVel = u.rb != null ? u.rb.linearVelocity.ToVec3() : Vec3.Zero;
                 Transform t = u.transform;
                 s.AnchorFwd = t.forward.ToVec3();
                 // Bank as SignedAngle(Cross(up, fwd), right, fwd), the project's rule.

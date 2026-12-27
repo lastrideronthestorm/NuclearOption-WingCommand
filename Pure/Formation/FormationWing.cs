@@ -81,7 +81,7 @@ namespace WingCommand
         public static float FloorFor(WingFrame frame, int slot, float slotDistance) =>
             frame.HasOwnFloor[slot] && slotDistance > OwnFloorMetres ? frame.OwnFloorY[slot] : frame.FloorY;
 
-        public static float EstablishedFraction = 0.3f, EstablishedSeconds = 2f;
+        public static float EstablishedFraction = 0.3f, EstablishedMinMetres = 24f, EstablishedSeconds = 2f;
         public static float TrailBelow = 150f, TrailStagger = 0.5f, TrailGapSpacings = 2f;
         private const int N = FormationCatalog.MaxSlots;
 
@@ -167,7 +167,7 @@ namespace WingCommand
             for (int i = 0; i < count; i++)
             {
                 float error = (Frame.Slots[i].Ref.Pos - members[i].State.Pos).Length;
-                Frame.Established[i] = established[i].Update(error < EstablishedFraction * Frame.Spacing, EstablishedSeconds, dt);
+                Frame.Established[i] = established[i].Update(error < Math.Max(EstablishedFraction * Frame.Spacing, EstablishedMinMetres), EstablishedSeconds, dt);
             }
             for (int i = 0; i < count; i++)
                 Frame.StaggerClear[i] = i == 0 || Frame.Established[i - 1] || members[i - 1].Role != Role.Slot || members[i - 1].Grounded ||

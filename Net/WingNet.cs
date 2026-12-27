@@ -130,7 +130,7 @@ namespace WingCommand
             if (manager != null) return manager;
             if ((findClock += dt) < 1f) return null;
             findClock = 0f;
-            return manager = UnityEngine.Object.FindObjectOfType<NetworkManagerNuclearOption>();
+            return manager = UnityEngine.Object.FindFirstObjectByType<NetworkManagerNuclearOption>();
         }
 
         /// <summary>A fault in the transport turns Wing Command networking off (review M6c I2): the AI keeps ticking.</summary>

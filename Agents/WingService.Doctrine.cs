@@ -64,7 +64,7 @@ namespace WingCommand
             }
             for (int e = 1; e < ElementRoster.MaxElements; e++)
             {
-                if (!Roster.InUse(e)) continue;
+                if (!Roster.InUse(e) || (element < 0 && IsAwacsElement(e))) continue;
                 if (Settings.HasDoctrine(e)) { if (element < 0) Settings.SetDoctrine(e, DoctrineOf(e).With(axis, value)); }
                 else if (element == 0) Settings.SetDoctrine(e, Doctrine);
             }
@@ -83,7 +83,7 @@ namespace WingCommand
             }
             for (int e = 1; e < ElementRoster.MaxElements; e++)
             {
-                if (!Roster.InUse(e)) continue;
+                if (!Roster.InUse(e) || (element < 0 && IsAwacsElement(e))) continue;
                 if (Settings.HasDoctrine(e)) { if (element < 0) Settings.SetDoctrine(e, d); }
                 else if (element == 0) Settings.SetDoctrine(e, Doctrine);
             }
@@ -114,7 +114,7 @@ namespace WingCommand
         {
             if (!m.Cadence.Due(dt, m.Perks.IntervalScale)) return;
             m.StandingTarget = null;
-            if (m.Engaged || m.Recovery != null || m.OnGround || m.Released || !HoldsFormation(m.Brain.Mind.Current)) return;
+            if (m.Engaged || m.Recovery != null || m.OnGround || m.Released || IsAwacs(m) || !HoldsFormation(m.Brain.Mind.Current)) return;
             WingDoctrine doctrine = DoctrineFor(m);
             StandingMode mode = StandingFire.Decide(doctrine.Targets, out DoctrineAllow allow);
             if (mode == StandingMode.None) return;
@@ -160,7 +160,7 @@ namespace WingCommand
                     float maxRange = PerkRange(m, w, a, u, to);
                     if (!StandingFire.InEnvelope(distance, req.minRange, maxRange, u.radarAlt, req.minAltitude, req.maxAltitude, off, m.Perks.Boresight(req.minAlignment), a.speed, req.minOwnerSpeed)) continue;
                     if (StandingFire.Saturated(committed, t.missileAttacks, w.WeaponInfo.CalcAttacksNeeded(u))) continue;
-                    OpportunityThreat ot = CombatAI.AnalyzeTarget(w, a, t, 0f, distance, maxRange / Mathf.Max(req.maxRange, 1f));
+                    OpportunityThreat ot = CombatAI.AnalyzeTarget(w, a, t, out _, 0f, distance, maxRange / Mathf.Max(req.maxRange, 1f));
                     if (ot.opportunity <= 0f) continue;
                     int capacity = System.Math.Max(1, System.Math.Min(4, (int)System.Math.Ceiling(w.WeaponInfo.CalcAttacksNeeded(u))));
                     float score = mode == StandingMode.Cover
@@ -195,7 +195,7 @@ namespace WingCommand
             int fired = 0;
             foreach (WingMember m in Members)
             {
-                if (m.Released || !m.Alive || m.Engaged || m.OnGround || m.Recovery != null || m.Settle != null) continue;
+                if (m.Released || !m.Alive || m.Engaged || m.OnGround || m.Recovery != null || m.Settle != null || IsAwacs(m)) continue;
                 if (who != null && !who(m)) continue;
                 Aircraft a = m.Aircraft;
                 FactionHQ hq = a.NetworkHQ;
@@ -217,7 +217,7 @@ namespace WingCommand
                     TargetRequirements req = w.WeaponInfo.targetRequirements;
                     float maxRange = PerkRange(m, w, a, target, to);
                     if (!StandingFire.InEnvelope(distance, req.minRange, maxRange, target.radarAlt, req.minAltitude, req.maxAltitude, off, m.Perks.Boresight(req.minAlignment), a.speed, req.minOwnerSpeed)) continue;
-                    if (CombatAI.AnalyzeTarget(w, a, t, 0f, distance, maxRange / Mathf.Max(req.maxRange, 1f)).opportunity <= 0f) continue;
+                    if (CombatAI.AnalyzeTarget(w, a, t, out _, 0f, distance, maxRange / Mathf.Max(req.maxRange, 1f)).opportunity <= 0f) continue;
                     if (!w.WeaponInfo.overHorizon && !target.LineOfSight(a.transform.position - Vector3.up * a.definition.spawnOffset.y, 1000f)) continue;
                     inEnvelope = true;
                     bool launched = FireAt(m, w, target, out bool attempted);
@@ -244,8 +244,8 @@ namespace WingCommand
         private static float PerkRange(WingMember m, WeaponStation w, Aircraft a, Unit target, Vector3 to)
         {
             TargetRequirements req = w.WeaponInfo.targetRequirements;
-            Vector3 targetVel = target.rb != null ? target.rb.velocity : Vector3.zero;
-            Vector3 rel = targetVel - (a.rb != null ? a.rb.velocity : Vector3.zero);
+            Vector3 targetVel = target.rb != null ? target.rb.linearVelocity : Vector3.zero;
+            Vector3 rel = targetVel - (a.rb != null ? a.rb.linearVelocity : Vector3.zero);
             float d = Mathf.Max(to.magnitude, 1f);
             float closing = -Vector3.Dot(rel, to / d);
             // Aspect: the target's heading against the line back to us (0 = straight at us).

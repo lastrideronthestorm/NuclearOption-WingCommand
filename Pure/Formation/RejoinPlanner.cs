@@ -29,8 +29,11 @@ namespace WingCommand
     /// rejoin.</summary>
     internal sealed class RejoinPlanner
     {
-        public static float LaneStep = 30f, LaneClearance = 5f, LaneCapture = 10f, PreSlotLow = 20f;
-        public static float SigmaNear = 1f, SigmaFar = 2f, SigmaTauDown = 0.7f, SigmaTauUp = 2.5f;
+        public static float LaneStep = 30f, LaneClearance = 5f, LaneCapture = 20f, PreSlotLow = 10f;
+        public static float MinBlendSpacing = 80f;
+        public static float HighClearanceStart = 200f, HighClearanceFull = 350f;
+        public static float InterceptSpeedMargin = 150f;
+        public static float SigmaNear = 1f, SigmaFar = 2f, SigmaTauDown = 0.5f, SigmaTauUp = 1.2f;
         public static float InSlotFraction = 0.3f, AdvancedSigma = 0.95f, StaggerDeadlockSeconds = 30f;
         public static float BehindEnterSeconds = 120f, BehindExitSeconds = 60f, BehindPersistSeconds = 10f;
         public static float InterceptHorizon = 1000f;
@@ -73,7 +76,8 @@ namespace WingCommand
 
             float dSlot = (target.Pos - s.Pos).Length;
             float d = Math.Min(LaneAwareDistance(s.Pos, pre.Pos, baseY - laneDepth), dSlot);
-            float rawPre = behind ? 0f : 1f - Scalar.SmoothStep(SigmaNear, SigmaFar, d / Math.Max(1f, spacing));
+            float blendSpacing = Math.Max(spacing, MinBlendSpacing);
+            float rawPre = behind ? 0f : 1f - Scalar.SmoothStep(SigmaNear, SigmaFar, d / Math.Max(1f, blendSpacing));
             bool inSlot = dSlot < InSlotFraction * spacing;
             if (staggerClear) waited = 0f;
             else if (!inSlot && sigmaPre >= AdvancedSigma) waited += dt;
@@ -103,8 +107,9 @@ namespace WingCommand
         private static RefState Rendezvous(in AircraftState s, in RefState pre, in LeaderEstimate leader, float laneY,
             float availableSpeed)
         {
+            float interceptSpeed = Math.Min(availableSpeed, Math.Max(s.Speed, leader.Speed) + InterceptSpeedMargin);
             FormationIntercept.Plan plan = FormationIntercept.Solve(Flat(pre.Pos - s.Pos), Flat(leader.Vel),
-                Flat(pre.Pos - leader.Pos), Flat(pre.Vel), s.Speed, availableSpeed, leader.TurnRate);
+                Flat(pre.Pos - leader.Pos), Flat(pre.Vel), s.Speed, interceptSpeed, leader.TurnRate);
             var cutoff = new RefState(
                 new Vec3(s.Pos.X + plan.Gap.X, laneY, s.Pos.Z + plan.Gap.Y),
                 new Vec3(plan.ArrivalVelocity.X, 0f, plan.ArrivalVelocity.Y), Vec3.Zero);
@@ -122,9 +127,14 @@ namespace WingCommand
             pos = new Vec3(pos.X, cutoff.Pos.Y, pos.Z);
 
             // Lanes first: every member keeps its own lateral position until it is on its lane, so any crossing
-            // of another member's path happens with lane separation (blended over 10-20 m of lane error).
+            // of another member's path happens with lane separation (blended over LaneCapture..2*LaneCapture m).
+            // Members far above or far below their lane (e.g. hold exit or post-takeoff climb) may still turn in
+            // laterally while climbing/descending, then capture their lane inside the lane-stack band.
             float memberSide = Vec3.Dot(s.Pos - leader.Pos, across), refSide = Vec3.Dot(pos - leader.Pos, across);
-            float hold = Scalar.SmoothStep(LaneCapture, 2f * LaneCapture, Math.Abs(s.Pos.Y - cutoff.Pos.Y));
+            float absDy = Math.Abs(s.Pos.Y - cutoff.Pos.Y);
+            float hold = Scalar.SmoothStep(LaneCapture, 2f * LaneCapture, absDy);
+            if (absDy > HighClearanceStart)
+                hold *= 1f - Scalar.SmoothStep(HighClearanceStart, HighClearanceFull, absDy);
             pos += across * ((memberSide - refSide) * hold);
             return new RefState(pos, new Vec3(faded.Vel.X, leader.Vel.Y, faded.Vel.Z), new Vec3(faded.Acc.X, 0f, faded.Acc.Z));
         }

@@ -6,6 +6,31 @@ namespace WingCommand.PureTests
     public class LiveryChoiceTests
     {
         [Fact]
+        public void PilotOverridesRoundTripIndependentlyOfAirframeDefaults()
+        {
+            var saved = new Dictionary<string, string> {
+                ["jet"] = "B1", [LiveryChoice.Key("jet", "Ace")] = "W42",
+                [LiveryChoice.Key("jet", "Sky|;")] = "Ablue", [LiveryChoice.Key("jet2", "Ace")] = "B3"
+            };
+            var restored = LiveryChoice.Decode(LiveryChoice.Encode(saved));
+            Assert.Equal("B1", restored[LiveryChoice.Key("jet", null)]);
+            Assert.Equal("W42", restored[LiveryChoice.Key("jet", "ACE")]);
+            Assert.Equal("Ablue", restored[LiveryChoice.Key("jet", "Sky|;")]);
+            Assert.Equal("B3", restored[LiveryChoice.Key("jet2", "Ace")]);
+            Assert.NotEqual(LiveryChoice.Key("jet2", "Ace"), LiveryChoice.Key("jet", "2Ace"));
+        }
+
+        [Fact]
+        public void MissingOrClearedOverrideFallsBackToSharedThenFaction()
+        {
+            string[] offered = { null, "B1", "W42" };
+            Assert.Equal("W42", LiveryChoice.Offered(offered, "W42", "B1"));
+            Assert.Equal("B1", LiveryChoice.Offered(offered, null, "B1"));
+            Assert.Equal("B1", LiveryChoice.Offered(offered, "Aremoved", "B1"));
+            Assert.Null(LiveryChoice.Offered(offered, "Aremoved", "B7"));
+        }
+
+        [Fact]
         public void ATokenRoundTripsEveryKind()
         {
             Assert.Equal("B3", LiveryChoice.Token(LiveryKind.Builtin, 3, null));

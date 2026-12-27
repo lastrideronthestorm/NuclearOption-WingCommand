@@ -13,6 +13,12 @@ namespace WingCommand.PureTests
                 new SnapshotMember { Duty = (byte)MemberDuty.Formation }, new SnapshotMember { Duty = (byte)MemberDuty.Defending },
             };
             Assert.Equal("2 ATK · 1 FORM · 1 DEF", WmcWords.Posture(rows, 4));
+            var withAwacs = new[]
+            {
+                new SnapshotMember { Duty = (byte)MemberDuty.Formation },
+                new SnapshotMember { Duty = (byte)MemberDuty.Awacs },
+            };
+            Assert.Equal("1 FORM · 1 AWACS", WmcWords.Posture(withAwacs, 2));
             Assert.Equal("NONE", WmcWords.Posture(rows, 0));
         }
 

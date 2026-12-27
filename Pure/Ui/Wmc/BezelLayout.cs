@@ -57,6 +57,23 @@ namespace WingCommand
         public const float GridCell = 24f, GridPitch = 26f, GridGap = 6f, RecentHead = 20f, RecentPitch = 20f, KvPitch = 20f, AlertPitch = 20f;
         public const int RecentMax = 12;
 
+        // Streamlined COMMAND tab layout (3-tab redesign: compact cards + 6 core buttons + utility row + form/space bar).
+        public const float TacCardH = 36f, TacCardPitch = 38f, TacHeaderPitch = 18f, TacEmptyH = 44f, TacOpenH = 26f;
+        public const float CmdCoreRowH = 30f, CmdUtilRowH = 26f, CmdFormBarH = 28f;
+        public const float CmdDeckH = CmdCoreRowH + 4f + CmdCoreRowH + 4f + CmdUtilRowH + 8f + CmdFormBarH;
+
+        /// <summary>Tallest compact card stack (each wingman in its own element header + card).</summary>
+        public static float CompactListReserve(int maxWingmen)
+        {
+            int n = maxWingmen < 1 ? 1 : maxWingmen;
+            int heads = n > 1 ? (n < ElementRoster.MaxElements ? n : ElementRoster.MaxElements) : 0;
+            return heads * TacHeaderPitch + n * TacCardPitch;
+        }
+
+        /// <summary>From the body's top to the bottom of the streamlined COMMAND deck.</summary>
+        public static float TacticalCommandFixed(int maxWingmen) =>
+            ScopeRow + 6f + CompactListReserve(maxWingmen) + 6f + Cue + 6f + CmdDeckH;
+
         /// <summary>The list's height with every wingman in its own element (the tallest it gets), so nothing below it moves.</summary>
         public static float ListReserve(int maxWingmen)
         {

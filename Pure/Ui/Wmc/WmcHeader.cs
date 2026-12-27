@@ -39,10 +39,11 @@ namespace WingCommand
 
         public const string None = "—";
 
-        /// <summary>The same line on every tab: the wing, who is up and who is coming; a client says whose wing it shows.</summary>
-        public static string Title(int count, int max, int airborne, int inbound, bool client, bool stale, out string state)
+        /// <summary>The same line on every tab: the wing (or custom squadron callsign), who is up and who is coming; a client says whose wing it shows.</summary>
+        public static string Title(int count, int max, int airborne, int inbound, bool client, bool stale, out string state, string squadron = null)
         {
-            string wing = "WING " + N(count) + "/" + N(max);
+            string tag = SquadronIdentity.FlightCallsign(squadron);
+            string wing = (tag.Length > 0 ? tag : "WING") + " " + N(count) + "/" + N(max);
             if (client)
             {
                 state = stale ? "danger" : "info";
@@ -51,7 +52,7 @@ namespace WingCommand
             if (count <= 0 && inbound <= 0)
             {
                 state = "inert";
-                return "NO WING";
+                return tag.Length > 0 ? SquadronIdentity.SquadronTitle(squadron) : "NO WING";
             }
             state = "live";
             string up = count > 0 ? " · " + (airborne > 0 ? N(airborne) : "NONE") + " AIRBORNE" : "";

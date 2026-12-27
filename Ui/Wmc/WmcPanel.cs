@@ -23,18 +23,18 @@ namespace WingCommand
         private readonly Dictionary<string, AvButton> controls = new Dictionary<string, AvButton>();
         private readonly WmcContext context = new WmcContext();
         private readonly WmcMapOverlay overlay = new WmcMapOverlay();
+        private readonly WmcMapHud mapHud = new WmcMapHud();
         private readonly int[] headerKeys = { -1, -1, -1, -1, -1 };
         private IWmcPage[] pages;
         private WmcTactical tactical;
         private WmcPlan plan;
-        private WmcSupply supply;
-        private WmcLoadout loadout;
-        private WmcWing wingPage;
+        private WmcWingHub wingHub;
         private int shownPage = -1;
         private readonly HashSet<int> pageFaults = new HashSet<int>();
         private Color titleColor;
         private MFDScreen screen;
         private Button bezelButton;
+        private DynamicMap subscribedMap;
         private GameObject root;
         private RectTransform content;
         private AvScreen shell;
@@ -46,27 +46,30 @@ namespace WingCommand
         {
             Instance = this;
             context.Map.Placed += overlay.Ping;
+            context.Map.QuickMenuRequested += mapHud.ShowQuickMenu;
+            context.Map.QuickMenuDismissed += mapHud.HideQuickMenu;
         }
 
         public bool Visible => screen != null && screen.isActive && DynamicMap.mapMaximized;
-        /// <summary>A page with a scope row that gives orders is on show (spec bezel v2 §6: an unarmed right-click MOVE is TACTICAL's,
-        /// FORM's and OPTIONS' only; ROUTE's right-click draws).</summary>
-        public bool CommandShowing => Visible && shell != null && (shell.Page == WmcTabs.Tactical
-            || (shell.Page == WmcTabs.Behaviour && plan != null && (plan.Sub == WmcPlan.SubForm || plan.Sub == WmcPlan.SubOptions)));
-        /// <summary>BEHAVIOUR › PLAN is showing: its map tools stay armed only here.</summary>
-        public bool PlanShowing => Visible && shell != null && shell.Page == WmcTabs.Behaviour && plan != null && plan.Sub == WmcPlan.SubPlan;
+        /// <summary>A page with a scope row that gives orders is on show.</summary>
+        public bool CommandShowing => Visible && shell != null && (shell.Page == WmcTabs.Command
+            || (shell.Page == WmcTabs.Plan && plan != null && (plan.Sub == WmcPlan.SubForm || plan.Sub == WmcPlan.SubOptions)));
+        /// <summary>PLAN › PLAN is showing: its map tools stay armed only here.</summary>
+        public bool PlanShowing => Visible && shell != null && shell.Page == WmcTabs.Plan && plan != null && plan.Sub == WmcPlan.SubPlan;
         public int Page => shell != null ? shell.Page : -1;
         public string PageName => shell != null && shell.Page >= 0 && shell.Page < WmcTabs.Labels.Length ? WmcTabs.Labels[shell.Page] : "";
         public IReadOnlyDictionary<string, AvButton> Controls => controls;
         public WmcContext Context => context;
         public WmcMapOverlay Overlay => overlay;
+        public WmcMapHud MapHud => mapHud;
         public WmcTactical Tactical => tactical;
         public WmcForm Form => plan?.Form;
         public WmcPlan Plan => plan;
-        public WmcInspect InspectPage => wingPage?.InspectPage;
-        public WmcSupply Supply => supply;
-        public WmcLoadout Loadout => loadout;
-        public WmcWing WingPage => wingPage;
+        public WmcWingHub WingHub => wingHub;
+        public WmcInspect InspectPage => wingHub?.InspectPage;
+        public WmcSupply Supply => wingHub?.Supply;
+        public WmcLoadout Loadout => wingHub?.Loadout;
+        public WmcWing WingPage => wingHub?.WingPage;
         /// <summary>Labels that would still spill out of their box (the automation's text-fit audit).</summary>
         public int Overflow => content != null ? WmcKit.Overflow(content) : 0;
 
@@ -76,14 +79,21 @@ namespace WingCommand
         public void Activate()
         {
             Reset();
-            DynamicMap.onMapChanged -= overlay.Dirty;
-            DynamicMap.onMapChanged += overlay.Dirty;
+            SyncMapSubscription(SceneSingleton<DynamicMap>.i);
         }
 
         public void Deactivate()
         {
-            DynamicMap.onMapChanged -= overlay.Dirty;
+            SyncMapSubscription(null);
             Reset();
+        }
+
+        private void SyncMapSubscription(DynamicMap map)
+        {
+            if (ReferenceEquals(subscribedMap, map)) return;
+            if (subscribedMap != null) subscribedMap.onMapChanged -= overlay.Dirty;
+            subscribedMap = map;
+            if (subscribedMap != null) subscribedMap.onMapChanged += overlay.Dirty;
         }
 
         public void FixedTick(float dt)
@@ -92,6 +102,7 @@ namespace WingCommand
 
         public void Tick(float dt)
         {
+            SyncMapSubscription(SceneSingleton<DynamicMap>.i);
             // Map and HUD marks do not need the panel (spec WMC program §5); they ride on its tick.
             WingMarkers.Tick(WingService.Instance);
             // R5: a text field lets go after Enter, and never keeps the keyboard once the panel is out of sight.
@@ -105,6 +116,7 @@ namespace WingCommand
                 if (screen != null && screen.isActive) screen.CloseScreen(screen.transform.localPosition);
                 context.Map.Update(context, false);
                 overlay.Hide();
+                mapHud.HideAll();
                 return;
             }
             if (screen == null)
@@ -118,6 +130,7 @@ namespace WingCommand
             // Every frame: the right button is followed per frame (spec WMC program §5).
             context.Map.Update(context, Visible);
             overlay.Tick(context, Visible);
+            mapHud.Tick(context, Visible);
             if (!Visible || Time.unscaledTime < nextRefresh) return;
             nextRefresh = Time.unscaledTime + WingFidelity.Interval(0.2f);
             Refresh();
@@ -146,13 +159,22 @@ namespace WingCommand
             nextRefresh = 0f;
         }
 
+        /// <summary>Opens WING › SUPPLY directly.</summary>
+        public void OpenSupply()
+        {
+            if (wingHub == null) return;
+            Show(WmcTabs.Wing);
+            wingHub.ShowSub(WmcWingHub.SubSupply);
+            Refresh();
+        }
+
         /// <summary>INSPECT on this aircraft (INSPECT › on a row, a log line, automation); it never changes who orders go to.</summary>
         public void Inspect(uint id)
         {
-            if (wingPage == null || id == 0u) return;
-            wingPage.InspectPage.Focus(id);
-            Show(WmcTabs.Squadron);
-            wingPage.ShowSub(WmcWing.SubInspect);
+            if (wingHub == null || id == 0u) return;
+            wingHub.InspectPage.Focus(id);
+            Show(WmcTabs.Wing);
+            wingHub.ShowSub(WmcWingHub.SubInspect);
             Refresh();
         }
 
@@ -164,8 +186,8 @@ namespace WingCommand
             if (tab >= 0 && pages != null && pages[tab] != null)
             {
                 Show(tab);
-                if (tab == WmcTabs.Behaviour) plan.ShowSubFor(id);
-                if (tab == WmcTabs.Squadron) wingPage.ShowSubFor(id);
+                if (tab == WmcTabs.Plan) plan.ShowSubFor(id);
+                if (tab == WmcTabs.Wing) wingHub.ShowSubFor(id);
                 Refresh();
             }
             if (!controls.TryGetValue(id ?? "", out AvButton b) || b == null || !b.gameObject.activeInHierarchy) return false;
@@ -178,6 +200,7 @@ namespace WingCommand
         private void Reset()
         {
             WmcNameField.BlurAny();
+            UnsubscribeTheme();
             MfdPresentation.Reset();
             BezelRegistry.Release(BezelRegistry.Wmc);
             if (root != null) UnityEngine.Object.Destroy(root);
@@ -189,9 +212,7 @@ namespace WingCommand
             pages = null;
             tactical = null;
             plan = null;
-            supply = null;
-            loadout = null;
-            wingPage = null;
+            wingHub = null;
             shownPage = -1;
             fitButton = null;
             fitStep = -1;
@@ -202,6 +223,7 @@ namespace WingCommand
             PauseKeyHold.ReleaseAll();
             context.Draft.Clear();
             overlay.Destroy();
+            mapHud.Destroy();
             WingMarkers.Reset();
             nextAttempt = nextRefresh = 0f;
             gaveUp = false;
@@ -212,7 +234,7 @@ namespace WingCommand
             try
             {
                 VirtualMFD mfd = SceneSingleton<DynamicMap>.i?.maximizedMapCanvas?.GetComponentInChildren<VirtualMFD>(true)
-                    ?? UnityEngine.Object.FindObjectOfType<VirtualMFD>();
+                    ?? UnityEngine.Object.FindFirstObjectByType<VirtualMFD>();
                 if (mfd == null) return;
                 RetireStaleScreens();
                 if (!MfdBezel.TryClaim(preferLeft: true, mfd: mfd,
@@ -254,7 +276,7 @@ namespace WingCommand
         /// <summary>A hot reload leaves the previous WMC object in the slot; drop it so this one can claim the bezel.</summary>
         private static void RetireStaleScreens()
         {
-            foreach (MFDScreen s in UnityEngine.Object.FindObjectsOfType<MFDScreen>())
+            foreach (MFDScreen s in UnityEngine.Object.FindObjectsByType<MFDScreen>(FindObjectsSortMode.None))
                 if (s != null && s.shortName == "WMC") UnityEngine.Object.Destroy(s.gameObject);
             BezelRegistry.Release(BezelRegistry.Wmc);
         }
@@ -284,9 +306,9 @@ namespace WingCommand
             rootRect.sizeDelta = new Vector2(AvTokens.PanelWidth, height);
 
             Image background = root.GetComponent<Image>();
-            background.sprite = AvSprites.Panel;
-            background.type = Image.Type.Sliced;
-            background.color = Color.white;
+            background.sprite = null;
+            background.type = Image.Type.Simple;
+            background.color = WmcVanillaTheme.Ground;
             background.raycastTarget = true;
 
             var contentObject = new GameObject("Content", typeof(RectTransform));
@@ -294,18 +316,13 @@ namespace WingCommand
             content.SetParent(rootRect, false);
             AvKit.Stretch(content);
 
-            // Spec bezel v2 §3: no metric row; the four chips carry the vitals on every tab.
             shell = AvScreen.Build(content, "WMC", WmcTabs.Labels, null, 4, AvTokens.PanelWidth, height, OnTab);
-            if (shell.DataBar?.State != null) titleColor = shell.DataBar.State.color;
             BuildFitButton();
-            BuildGroupRule();
 
             tactical = new WmcTactical(controls);
             plan = new WmcPlan(controls);
-            supply = new WmcSupply(controls);
-            loadout = new WmcLoadout(controls);
-            wingPage = new WmcWing(controls);
-            pages = new IWmcPage[] { tactical, plan, supply, loadout, wingPage };
+            wingHub = new WmcWingHub(controls);
+            pages = new IWmcPage[] { tactical, plan, wingHub };
             for (int i = 0; i < pages.Length; i++)
             {
                 if (pages[i] == null)
@@ -319,6 +336,10 @@ namespace WingCommand
             }
             for (int i = 0; i < shell.Tabs.Length; i++) controls["tab." + WmcTabs.Labels[i].ToLowerInvariant()] = shell.Tabs[i];
 
+            // Vanilla outer bezel border & subtle corner brackets on top of content chrome.
+            AvKit.Outline(content, new Rect(0f, 0f, AvTokens.PanelWidth, height), WmcVanillaTheme.Frame);
+            AvKit.CornerTicks(content, new Rect(0f, 0f, AvTokens.PanelWidth, height), WmcVanillaTheme.BorderActive, 10f);
+
             MFDScreen s = root.AddComponent<MFDScreen>();
             s.shortName = "WMC";
             s.displayPanel = contentObject;
@@ -331,19 +352,48 @@ namespace WingCommand
                 root = null;
                 return null;
             }
-            // No "…" anywhere (spec WMC rebuild): every label overflows and shrinks to the 10 px floor instead.
             WmcKit.FitAll(content);
-            shell.SetPage(WmcTabs.Tactical);
+            WmcVanillaTheme.SkinTree(rootRect);
+            titleColor = WmcVanillaTheme.TextPrimary;
+            if (shell.DataBar?.State != null) shell.DataBar.State.color = titleColor;
+            shell.SetPage(WmcTabs.Command);
+            ApplyTabStyles(WmcTabs.Command);
+            SubscribeTheme();
             return s;
         }
 
-        /// <summary>A 2 px accent rule between the flying tabs and the logistics tabs (spec bezel v2 §2).</summary>
-        private void BuildGroupRule()
+        private void SubscribeTheme()
         {
-            if (shell.Tabs.Length <= WmcTabs.FirstLogistics) return;
-            var tab = (RectTransform)shell.Tabs[WmcTabs.FirstLogistics].transform;
-            Vector2 at = tab.anchoredPosition;
-            AvKit.Rule(content, new Rect(at.x - 1f, at.y - 3f, 2f, tab.rect.height - 6f), AvTheme.Frame).raycastTarget = false;
+            try { if (root != null) NuclearOption.UIStyleSystem.ThemeManager.ThemeGroupChanged?.AddListener(root, OnThemeChanged); }
+            catch { }
+        }
+
+        private void UnsubscribeTheme()
+        {
+            try { if (root != null) NuclearOption.UIStyleSystem.ThemeManager.ThemeGroupChanged?.RemoveListener(root); }
+            catch { }
+        }
+
+        private void OnThemeChanged()
+        {
+            if (root == null || shell == null) return;
+            if (root.GetComponent<Image>() is Image bg) bg.color = WmcVanillaTheme.Ground;
+            WmcVanillaTheme.SkinTree(root.transform as RectTransform);
+            titleColor = WmcVanillaTheme.TextPrimary;
+            ApplyTabStyles(shell.Page);
+            plan?.RefreshSubTabStyles();
+            wingHub?.RefreshSubTabStyles();
+            mapHud.RefreshPalette();
+            if (fitButton != null) WmcVanillaTheme.ApplyButton(fitButton, WmcBtnTone.Quiet);
+            for (int i = 0; i < headerKeys.Length; i++) headerKeys[i] = -1;
+            nextRefresh = 0f;
+        }
+
+        private void ApplyTabStyles(int activeTab)
+        {
+            if (shell?.Tabs == null) return;
+            for (int i = 0; i < shell.Tabs.Length; i++)
+                if (shell.Tabs[i] != null) WmcVanillaTheme.ApplyButton(shell.Tabs[i], WmcBtnTone.Tab, i == activeTab);
         }
 
         /// <summary>ROOM in the title row, where the page index sat (four labelled tabs need no "01/04").</summary>
@@ -367,6 +417,7 @@ namespace WingCommand
             Vector2 at = slot.anchoredPosition;
             fitButton = AvStyled.Button(content, new Rect(at.x + 1f, at.y - 4f, slot.rect.width - 2f, 24f), "FIT", "btn", PressFit,
                 AvButtonStyle.Quiet);
+            WmcVanillaTheme.ApplyButton(fitButton, WmcBtnTone.Quiet);
             controls["hdr.fit"] = fitButton;
             fitButton.gameObject.SetActive(WmcMap.Usable);
             SetFit(0);
@@ -414,6 +465,7 @@ namespace WingCommand
         {
             WmcNameField.BlurAny();
             AvKit.Popup.CloseAny();
+            ApplyTabStyles(tab);
             nextRefresh = 0f;
         }
 
@@ -493,10 +545,16 @@ namespace WingCommand
             }
             int max = WingService.MaxMembers;
             int pending = !context.Client && SpawnService.Instance != null ? SpawnService.Instance.PendingTotal : 0;
-            if (Changed(0, context.Count * 100000 + max * 1000 + airborne * 100 + pending * 4 + (context.Client ? 2 : 0) + (context.Stale ? 1 : 0))
-                && shell.DataBar?.State != null)
+            string squadron = Plugin.Settings?.SquadronName?.Value ?? "";
+            int titleKey;
+            unchecked
             {
-                shell.DataBar.State.text = WmcHeader.Title(context.Count, max, airborne, pending, context.Client, context.Stale, out string st);
+                titleKey = (context.Count * 100000 + max * 1000 + airborne * 100 + pending * 4 + (context.Client ? 2 : 0) + (context.Stale ? 1 : 0))
+                    * 31 + squadron.GetHashCode();
+            }
+            if (Changed(0, titleKey) && shell.DataBar?.State != null)
+            {
+                shell.DataBar.State.text = WmcHeader.Title(context.Count, max, airborne, pending, context.Client, context.Stale, out string st, squadron);
                 shell.DataBar.State.color = st == "danger" ? AvTheme.Alert : titleColor;
             }
             WingVitals v = WingVitals.Of(context.Rows, context.Count);

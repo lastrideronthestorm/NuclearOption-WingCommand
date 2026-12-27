@@ -11,14 +11,14 @@ namespace WingCommand
         [HarmonyPrefix]
         private static void Prefix(Pilot __instance, ref float pierceDamage, ref float blastDamage,
                                    ref float fireDamage, ref float impactDamage, ref float ___hitPoints,
-                                   byte ___pilotNumber)
+                                   PilotIndex ___pilotNumber)
         {
-            if (___pilotNumber == 0 && !__instance.dead && !__instance.ejected)
+            if (___pilotNumber.IsPrimary && !__instance.dead && !__instance.ejected)
             {
                 WingSurvivalPerks.ProtectPilotDamage(__instance.aircraft, ref pierceDamage,
                     ref blastDamage, ref fireDamage, ref impactDamage, ref ___hitPoints);
             }
-            if (___pilotNumber != 0 || __instance.dead || __instance.ejected ||
+            if (!___pilotNumber.IsPrimary || __instance.dead || __instance.ejected ||
                 ___hitPoints - (pierceDamage + blastDamage + fireDamage + impactDamage) >= 0f) return;
             WingPilot pilot = WingPilotRoster.Of(__instance.aircraft);
             if (pilot == null) return;

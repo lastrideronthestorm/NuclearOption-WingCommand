@@ -12,11 +12,14 @@ namespace WingCommand
     internal static class TrackingGuidance
     {
         public static float CatchUpMargin = 5f;
-        public static float CatchUpCap = 80f;
-        public static float NearOvertakeCap = 25f;
+        public static float CatchUpCap = 220f;
+        public static float NearOvertakeCap = 45f;
         public static float NearSpacings = 3f;
         public static float CrossTrackMaxDeg = 45f;
         public static float TurnBlendStartDeg = 20f, TurnBlendFullDeg = 60f;
+        public static float FeedforwardNearM = 150f, FeedforwardFarM = 500f;
+        public static float ClimbSpeedFactor = 1.5f;
+        public static float ClimbFloorStartM = 20f, ClimbFloorFullM = 100f;
 
         public static GuidanceCommand Evaluate(in FlightIntent intent, in AircraftState s, AirframeProfile p)
         {
@@ -38,21 +41,31 @@ namespace WingCommand
             if (intent.Spacing > 0f && e.Length < NearSpacings * intent.Spacing)
                 catchUp = Math.Min(catchUp, NearOvertakeCap);
 
+            // Fixed-wing climbing keeps enough airspeed for unrestricted climb (at 1.0 × Vmin(1g),
+            // ConstraintChain.SpeedLimitedClimb cuts climb rate to 0, starving post-takeoff climbs).
+            float floorSpeed = Math.Max(0f, intent.Limits.Min);
+            if (floorSpeed > 0f && e.Y > ClimbFloorStartM)
+            {
+                float climbNeed = Scalar.SmoothStep(ClimbFloorStartM, ClimbFloorFullM, e.Y);
+                float climbMin = Math.Min(available, ClimbSpeedFactor * floorSpeed);
+                floorSpeed = Scalar.Lerp(floorSpeed, Math.Max(floorSpeed, climbMin), climbNeed);
+            }
+
             float vAlong;
             if (along >= 0f)
             {
                 float braking = intent.Limits.AirbrakeAllowed ? p.AirbrakeDecel : p.BrakeDecel;
                 vAlong = Math.Min(Math.Min(along * precision / p.TauAlong, catchUp),
-                    FormationClosure.SafeClosure(along, braking, p.TauVel));
+                    FormationClosure.SafeClosure(along, 0.9f * braking, p.TauVel));
             }
             else
             {
-                float slowdown = Math.Max(0f, refSpeed - Math.Max(0f, intent.Limits.Min));
+                float slowdown = Math.Max(0f, refSpeed - floorSpeed);
                 vAlong = -Math.Min(Math.Min(-along * precision / p.TauAlong, slowdown),
                     FormationClosure.SafeClosure(-along, p.ThrustAccelMax, p.TauVel));
             }
 
-            float sideMax = Math.Max(refSpeed, 1f) * (float)Math.Tan(CrossTrackMaxDeg * Scalar.Deg2Rad);
+            float sideMax = Math.Max(Math.Max(refSpeed, refSpeed + vAlong), 1f) * (float)Math.Tan(CrossTrackMaxDeg * Scalar.Deg2Rad);
             float vSide = Scalar.Clamp(side * precision / p.TauCross, -sideMax, sideMax);
             // At most a 30° climb on the aircraft's OWN speed (night-2 sim: capped on the leader's, a 75 m/s EW-25 was allowed 80 m/s up
             // and stalled climbing to a fast leader far above).
@@ -60,10 +73,12 @@ namespace WingCommand
             float vUp = Scalar.Clamp(e.Y * precision / p.TauVert, -climbMax, climbMax);
 
             Vec3 velCmd = r.Vel + track * vAlong + cross * vSide + Vec3.Up * vUp;
+            float maxSpeed = Math.Min(available, refSpeed + catchUp);
+            if (floorSpeed > 0f) maxSpeed = Math.Max(maxSpeed, floorSpeed);
             float magnitude = velCmd.Length;
-            if (magnitude > available) velCmd *= available / magnitude;
-            else if (intent.Limits.Min > 0f && magnitude > 1f && magnitude < intent.Limits.Min)
-                velCmd *= intent.Limits.Min / magnitude;
+            if (magnitude > maxSpeed && magnitude > 1f) velCmd *= maxSpeed / magnitude;
+            else if (floorSpeed > 0f && magnitude > 1f && magnitude < floorSpeed)
+                velCmd *= floorSpeed / magnitude;
 
             // Large heading changes: the plain vector difference would brake whenever the command's along-track
             // part is below the current speed, i.e. throughout any big turn. Past ~45° the along-track target
@@ -88,7 +103,8 @@ namespace WingCommand
                     steer = (h * alongFactor + aside * ((lean < 0f ? -1f : 1f) * sideways)) * speedCmd + Vec3.Up * velCmd.Y;
                 }
             }
-            Vec3 accel = ClampAccel(r.Acc + (steer - s.Vel) / Math.Max(0.1f, p.TauVel), s, p,
+            float ffWeight = 1f - Scalar.SmoothStep(FeedforwardNearM, FeedforwardFarM, e.Length);
+            Vec3 accel = ClampAccel(r.Acc * ffWeight + (steer - s.Vel) / Math.Max(0.1f, p.TauVel), s, p,
                 intent.Limits.AirbrakeAllowed);
 
             return new GuidanceCommand

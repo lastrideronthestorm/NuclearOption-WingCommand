@@ -45,12 +45,12 @@ namespace WingCommand
         public float RollRateMaxDps = 120f;
         public static float RollSeedCapDps = 120f;
         public float ClimbRateMax = 80f;
-        public float BrakeDecel = 4f, AirbrakeDecel = 7f, ThrustAccelMax = 8f;
+        public float BrakeDecel = 4f, AirbrakeDecel = 7.5f, ThrustAccelMax = 8f;
         public bool HasAfterburner = true;
         public float AfterburnerThrottle = 0.9f;
         public float MaxRadius = 8f;
-        public float TauAlong = 6f, TauCross = 4f, TauVert = 5f, TauVel = 1.5f;
-        public float RollGain = 2.5f;
+        public float TauAlong = 5.2f, TauCross = 3.8f, TauVert = 4.0f, TauVel = 1.3f;
+        public float RollGain = 2.8f;
         /// <summary>Formation cruise speed: what a member sustains (rotary 0.8·max, fixed-wing the reference airspeed).</summary>
         public float CruiseSpeed = 200f;
         /// <summary>Rotary: disc tilt limit (deg), collective that hovers, vertical acceleration limit (m/s²), and the
@@ -113,6 +113,7 @@ namespace WingCommand
                 p.MaxSpeed = n.MaxSpeed;
                 p.MilSpeed = n.MaxSpeed * 0.85f;
                 p.ClimbRateMax = n.MaxSpeed * 0.3f;
+                p.ThrustAccelMax = Scalar.Clamp(n.MaxSpeed * 0.03f, 8f, 18f);
             }
             p.RefAirspeed = n.PidReferenceAirspeed > 0f ? n.PidReferenceAirspeed : p.CornerSpeed;
             if (n.CruiseThrottle > 0f) p.CruiseThrottle = n.CruiseThrottle;

@@ -117,10 +117,10 @@ namespace WingCommand
                 int at = report[i];
                 ContactSample c = samples[at];
                 Unit u = units[at];
-                WingMember speaker = NearestFlying(wing, tracked[at]);
+                WingMember speaker = (c.Air ? wing.ActiveAwacsSpeaker() : null) ?? NearestFlying(wing, tracked[at]);
                 if (speaker == null) continue;
                 Vec3 from = wing.Player != null ? wing.Player.GlobalPosition().ToVec3() : speaker.Last.Pos;
-                Vec3 vel = u.rb != null ? u.rb.velocity.ToVec3() : Vec3.Zero;
+                Vec3 vel = u.rb != null ? u.rb.linearVelocity.ToVec3() : Vec3.Zero;
                 string bra = Bra.Format(from, tracked[at], vel, PlayerSettings.unitSystem == PlayerSettings.UnitSystem.Imperial);
                 string type = u.definition != null ? u.definition.unitName : u.unitName;
                 string key = (c.Air ? "BANDIT:" : "CONTACT:") + c.Id;
@@ -185,7 +185,7 @@ namespace WingCommand
             RadioLevel level = Plugin.Settings.Radio.Value;
             if (level == RadioLevel.Off || (level == RadioLevel.Essential && cls == RadioClass.Chatter)) return false;
             WingPilot pilot = WingPilotRoster.Of(speaker);
-            string who = pilot != null && !string.IsNullOrEmpty(pilot.Callsign) ? pilot.Callsign : "#" + speaker.Number;
+            string who = SquadronIdentity.RadioSpeaker(Plugin.Settings?.SquadronName?.Value, speaker.Number, pilot?.Callsign);
             return Queue.Enqueue(new RadioLine
             {
                 Speaker = speaker.Seat, Class = cls, Key = key, WingWide = wingWide, Text = who + ": " + text, Answer = answer,

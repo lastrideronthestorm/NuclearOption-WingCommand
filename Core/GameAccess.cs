@@ -15,6 +15,10 @@ namespace WingCommand
         // Native radial fields.
         private static AccessTools.FieldRef<RadialMenuMain, RadialMenuAction[]> actionsMainRef;
         private static AccessTools.FieldRef<RadialMenuMain, Aircraft> menuAircraftRef;
+        private static AccessTools.FieldRef<RadialMenuMain, GameObject> sectorObjectRef;
+        private static AccessTools.FieldRef<RadialMenuMain, GameObject> menuObjectRef;
+        private static AccessTools.FieldRef<RadialMenuMain, GameObject> actionsMainContainerRef;
+        private static AccessTools.FieldRef<RadialMenuMain, TMPro.TMP_Text> selectedActionTextRef;
         private static MethodInfo setupMainMethod;
 
         // Native MFD fields.
@@ -29,6 +33,7 @@ namespace WingCommand
         private static AccessTools.FieldRef<RadialMenuAction, Sprite> backgroundSpriteRef;
         private static AccessTools.FieldRef<RadialMenuAction, Color> bgInactiveRef;
         private static AccessTools.FieldRef<RadialMenuAction, Color> bgActiveRef;
+        private static AccessTools.FieldRef<RadialMenuAction, bool> actionCautionRef;
         private static AccessTools.FieldRef<RadialMenuAction, Image> iconImageRef;
 
         /// <summary>Whether all required native radial members resolved.</summary>
@@ -72,6 +77,17 @@ namespace WingCommand
                 iconImageRef        = Field<RadialMenuAction, Image>("iconImage");
 
                 Available = true;
+
+                try { sectorObjectRef = Field<RadialMenuMain, GameObject>("sectorObject"); }
+                catch { /* optional: wheel falls back to procedural annular sprite */ }
+                try { menuObjectRef = Field<RadialMenuMain, GameObject>("menuObject"); }
+                catch { /* optional: wheel falls back to right-side overlay canvas */ }
+                try { actionsMainContainerRef = Field<RadialMenuMain, GameObject>("actionsMainContainer"); }
+                catch { /* optional */ }
+                try { selectedActionTextRef = Field<RadialMenuMain, TMPro.TMP_Text>("selectedActionText"); }
+                catch { /* optional: wheel falls back to AvFont */ }
+                try { actionCautionRef = Field<RadialMenuAction, bool>("Caution"); }
+                catch { /* optional: wheel uses default caution colour */ }
 
                 // Track optional MFD resolution separately so failure leaves the radial available.
                 try
@@ -153,6 +169,33 @@ namespace WingCommand
             actionsMainRef(menu) = value;
 
         public static Aircraft GetMenuAircraft(RadialMenuMain menu) => menuAircraftRef(menu);
+
+        public static GameObject GetSectorObject(RadialMenuMain menu) =>
+            sectorObjectRef != null && menu != null ? sectorObjectRef(menu) : null;
+
+        public static GameObject GetMenuObject(RadialMenuMain menu) =>
+            menuObjectRef != null && menu != null ? menuObjectRef(menu) : null;
+
+        public static GameObject GetActionsMainContainer(RadialMenuMain menu) =>
+            actionsMainContainerRef != null && menu != null ? actionsMainContainerRef(menu) : null;
+
+        public static TMPro.TMP_Text GetSelectedActionText(RadialMenuMain menu) =>
+            selectedActionTextRef != null && menu != null ? selectedActionTextRef(menu) : null;
+
+        public static bool TryGetActionColors(RadialMenuAction action, out Color inactive, out Color active) =>
+            TryGetActionColors(action, out inactive, out active, out _);
+
+        public static bool TryGetActionColors(RadialMenuAction action, out Color inactive, out Color active, out bool caution)
+        {
+            inactive = default;
+            active = default;
+            caution = false;
+            if (bgInactiveRef == null || bgActiveRef == null || action == null) return false;
+            inactive = bgInactiveRef(action);
+            active = bgActiveRef(action);
+            caution = actionCautionRef != null && actionCautionRef(action);
+            return true;
+        }
 
         public static void SetupMain(RadialMenuMain menu) => setupMainMethod.Invoke(menu, null);
 

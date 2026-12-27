@@ -8,9 +8,78 @@ namespace WingCommand
     internal sealed partial class WingService
     {
         private static readonly Dictionary<WeaponInfo, bool> sarh = new Dictionary<WeaponInfo, bool>();
+        private static HarmonyLib.AccessTools.FieldRef<Radar, float> radarConeRef;
+        private static bool radarConeResolved, radarConeWarned;
+        private static HarmonyLib.AccessTools.FieldRef<Aircraft, TargetDetector> defaultRadarRef;
+        private static bool defaultRadarResolved, defaultRadarWarned;
+
+        private static bool TryGetRadarCone(Radar r, out float cone)
+        {
+            if (!radarConeResolved)
+            {
+                radarConeResolved = true;
+                try
+                {
+                    radarConeRef = HarmonyLib.AccessTools.FieldRefAccess<Radar, float>("radarCone");
+                }
+                catch (System.Exception e)
+                {
+                    radarConeRef = null;
+                    if (!radarConeWarned)
+                    {
+                        radarConeWarned = true;
+                        Plugin.Logger?.LogWarning("[Wing] Radar.radarCone unavailable; falling back to mounted/default radar check: " + e.Message);
+                    }
+                }
+            }
+            if (radarConeRef != null)
+            {
+                cone = radarConeRef(r);
+                return true;
+            }
+            cone = 0f;
+            return false;
+        }
+
+        private static bool IsNonDefaultRadar(Aircraft a, Radar r)
+        {
+            if (!defaultRadarResolved)
+            {
+                defaultRadarResolved = true;
+                try
+                {
+                    defaultRadarRef = HarmonyLib.AccessTools.FieldRefAccess<Aircraft, TargetDetector>("defaultRadar");
+                }
+                catch (System.Exception e)
+                {
+                    defaultRadarRef = null;
+                    if (!defaultRadarWarned)
+                    {
+                        defaultRadarWarned = true;
+                        Plugin.Logger?.LogWarning("[Wing] Aircraft.defaultRadar unavailable: " + e.Message);
+                    }
+                }
+            }
+            if (defaultRadarRef == null) return false;
+            TargetDetector def = defaultRadarRef(a);
+            return def != null && !ReferenceEquals(r, def);
+        }
+
+        /// <summary>Classifies an aircraft's radar for AWACS duty (360° / radome vs forward-sector fighter radar).</summary>
+        public static AwacsCapability AwacsCapabilityOf(Aircraft a)
+        {
+            if (a == null || !(a.radar is Radar r) || r == null) return AwacsCapability.None;
+            bool mounted = a.GetComponentInChildren<MountedRadar>() != null || r.GetComponentInParent<MountedRadar>() != null;
+            if (TryGetRadarCone(r, out float cone))
+                return AwacsRules.Classify(true, mounted, cone);
+            return AwacsRules.Classify(true, mounted || IsNonDefaultRadar(a, r), 90f);
+        }
+
+        internal bool RadarWanted(WingMember m) =>
+            IsAwacs(m) || RadarDiscipline.Wanted(DoctrineFor(m).Radar, m.Engaged);
 
         /// <summary>Every tick after the fight's supervision: each member's radar on or off as its doctrine wants (SILENT: on
-        /// while engaged). The actual state is compared every tick, so a rearm or a pod that comes up on is switched off.</summary>
+        /// while engaged; AWACS: always on). The actual state is compared every tick, so a rearm or a pod that comes up on is switched off.</summary>
         private void DisciplineRadars(float dt)
         {
             foreach (WingMember m in Members)
@@ -18,7 +87,7 @@ namespace WingCommand
                 if (m.Released || !m.Alive) continue;
                 Aircraft a = m.Aircraft;
                 if (!a.IsServer || !(a.radar is Radar r) || r == null) continue;
-                bool want = RadarDiscipline.Wanted(DoctrineFor(m).Radar, m.Engaged);
+                bool want = RadarWanted(m);
                 if (!RadarDiscipline.Step(ref m.RadarGate, true, r.activated, want, dt)) continue;
                 // The host's own call (CmdToggleRadar needs authority) broadcasts the new state; a dedicated server does not
                 // run the RPC locally, so the field is written too (0.9 did both).
@@ -49,14 +118,15 @@ namespace WingCommand
         }
 
         /// <summary>A station member <paramref name="m"/> may use under <paramref name="d"/> (loaded, and allowed).</summary>
-        internal static bool UsableBy(WingMember m, in WingDoctrine d, WeaponStation w) => Usable(m.Aircraft, w) && Allowed(d, m.Engaged, w);
+        internal static bool UsableBy(WingMember m, in WingDoctrine d, WeaponStation w) =>
+            Usable(m.Aircraft, w) && Allowed(d, Instance != null ? Instance.RadarWanted(m) : RadarDiscipline.Wanted(d.Radar, m.Engaged), w);
 
-        private static bool Allowed(in WingDoctrine d, bool engaged, WeaponStation w)
+        private static bool Allowed(in WingDoctrine d, bool radarWanted, WeaponStation w)
         {
             if (w == null || w.WeaponInfo == null) return false;
             WeaponInfo i = w.WeaponInfo;
             StoreClass c = StoreClasses.Of(i.gun, i.jammer, i.missile, i.bomb || i.glideBomb, i.effectiveness.antiAir, i.effectiveness.antiSurface);
-            return WeaponsFilter.AllowsStation(d.Weapons, c, Sarh(i), RadarDiscipline.Wanted(d.Radar, engaged));
+            return WeaponsFilter.AllowsStation(d.Weapons, c, Sarh(i), radarWanted);
         }
 
         /// <summary>A radar-guided missile: its prefab carries the SARH seeker (cached per weapon).</summary>
@@ -80,11 +150,12 @@ namespace WingCommand
             WingMember m = MemberOf(a);
             if (m == null || m.Released || stations == null) return false;
             WingDoctrine d = DoctrineFor(m);
-            if (!WeaponsFilter.Restricts(d.Weapons, RadarDiscipline.Wanted(d.Radar, m.Engaged))) return false;
+            bool radarWanted = RadarWanted(m);
+            if (!WeaponsFilter.Restricts(d.Weapons, radarWanted)) return false;
             into.Clear();
             // The game's own list is never changed; the stations stay real ones (an empty one keeps its place for the game).
             for (int i = 0; i < stations.Count; i++)
-                if (Allowed(d, m.Engaged, stations[i])) into.Add(stations[i]);
+                if (Allowed(d, radarWanted, stations[i])) into.Add(stations[i]);
             return true;
         }
 
@@ -93,7 +164,7 @@ namespace WingCommand
         {
             if (result.target == null) return;
             WingMember m = MemberOf(a);
-            if (m != null && !AllowsTarget(m, result.target)) result = new CombatAI.TargetSearchResults(null, null, 0f, result.outOfAmmo);
+            if (m != null && !AllowsTarget(m, result.target)) result = new CombatAI.TargetSearchResults(null, null, 0f, result.outOfAmmo, result.waitingForAlliedAttacks);
         }
 
         /// <summary>After a WEAPONS or RADAR change, engaged members in <paramref name="who"/> drop the game's current target

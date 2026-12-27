@@ -86,11 +86,14 @@ namespace WingCommand.PureTests
         }
 
         [Fact]
-        public void DutyShowsFightAndRecovery()
+        public void DutyShowsFightRecoveryAndAwacs()
         {
             Assert.Equal("FIGHT", WingHudText.Duty(true, false, RecoveryIntent.Rtb));
+            Assert.Equal("FIGHT", WingHudText.Duty(true, false, RecoveryIntent.Rtb, awacs: true));
             Assert.Equal("RTB", WingHudText.Duty(false, true, RecoveryIntent.Rtb));
+            Assert.Equal("RTB", WingHudText.Duty(false, true, RecoveryIntent.Rtb, awacs: true));
             Assert.Equal("REFIT", WingHudText.Duty(false, true, RecoveryIntent.Refit));
+            Assert.Equal("AWACS", WingHudText.Duty(false, false, RecoveryIntent.Rtb, awacs: true));
             Assert.Null(WingHudText.Duty(false, false, RecoveryIntent.Rtb));
         }
 
@@ -102,6 +105,128 @@ namespace WingCommand.PureTests
             Assert.Equal("", WingHudText.BingoTime(float.PositiveInfinity));
             Assert.Equal("B 0:00", WingHudText.BingoTime(-3f));
             Assert.Equal("2  FIGHT   812m  B 4:05", WingHudText.Member(0, "FIGHT", 812f, "", "B 4:05"));
+        }
+
+        [Theory]
+        [InlineData("finger-four-right", "Finger Four (strong right)", "F4-R")]
+        [InlineData("echelon-left", "Echelon Left", "ECH-L")]
+        [InlineData("combat-spread", "Combat Spread", "SPRD")]
+        [InlineData("diamond", "Diamond", "DIAMOND")]
+        [InlineData("custom-id", "Long Custom Name (left)", "LONG CU")]
+        public void ShortFormationAbbreviatesBuiltInsAndCustomNames(string id, string name, string expected) =>
+            Assert.Equal(expected, WingHudText.ShortFormation(id, name));
+
+        [Theory]
+        [InlineData("Close", "CLS")]
+        [InlineData("Standard", "STD")]
+        [InlineData("Open", "OPN")]
+        [InlineData("Spread", "SPR")]
+        public void ShortSpacingUsesCompactCodes(string spacing, string expected) =>
+            Assert.Equal(expected, WingHudText.ShortSpacing(spacing));
+
+        [Fact]
+        public void HudHeaderIsCompactAndHandlesAutopilot()
+        {
+            Assert.Equal("WNG [F4-R STD]", WingHudText.HudHeader("finger-four-right", "Finger Four (strong right)", "Standard", 2));
+            Assert.Equal("WNG [ECH-R CLS]", WingHudText.HudHeader("echelon-right", "Echelon Right", "Close", 1));
+            Assert.Equal("AUTOPILOT", WingHudText.HudHeader("wedge", "Wedge", "Standard", 0));
+            Assert.Equal("AUTOPILOT", WingHudText.HudHeader(null, null, "Standard", 2));
+        }
+
+        [Fact]
+        public void GlyphForMapsSemanticStates()
+        {
+            Assert.Equal(WingHudText.HudGlyph.Locked, WingHudText.GlyphFor("SLOT", false));
+            Assert.Equal(WingHudText.HudGlyph.Locked, WingHudText.GlyphFor("DOWN", false));
+            Assert.Equal(WingHudText.HudGlyph.Locked, WingHudText.GlyphFor("AWACS", false));
+            Assert.Equal(WingHudText.HudGlyph.Transit, WingHudText.GlyphFor("JOIN", false));
+            Assert.Equal(WingHudText.HudGlyph.Transit, WingHudText.GlyphFor("HOLD", false));
+            Assert.Equal(WingHudText.HudGlyph.Combat, WingHudText.GlyphFor("FIGHT", false));
+            Assert.Equal(WingHudText.HudGlyph.Return, WingHudText.GlyphFor("RTB", false));
+            Assert.Equal(WingHudText.HudGlyph.Return, WingHudText.GlyphFor("REFIT", false));
+            Assert.Equal(WingHudText.HudGlyph.Alert, WingHudText.GlyphFor("DEFEND", false));
+            Assert.Equal(WingHudText.HudGlyph.Alert, WingHudText.GlyphFor("BEHIND", false));
+            Assert.Equal(WingHudText.HudGlyph.Alert, WingHudText.GlyphFor("SLOT", true));
+        }
+
+        [Fact]
+        public void CalmAlphaHoldsFullThenFadesToFloor()
+        {
+            Assert.Equal(1f, WingHudText.CalmAlpha(true, false, false, 10f));
+            Assert.Equal(1f, WingHudText.CalmAlpha(false, true, false, 10f));
+            Assert.Equal(1f, WingHudText.CalmAlpha(false, false, true, 10f));
+            Assert.Equal(1f, WingHudText.CalmAlpha(false, false, false, 4f));
+            Assert.Equal(0.81f, WingHudText.CalmAlpha(false, false, false, 5f), 2);
+            Assert.Equal(WingHudText.CalmMinAlpha, WingHudText.CalmAlpha(false, false, false, 6f), 3);
+            Assert.Equal(WingHudText.CalmMinAlpha, WingHudText.CalmAlpha(false, false, false, 30f), 3);
+        }
+
+        [Fact]
+        public void FormatDistanceCompactTrimsPaddingInvariantly()
+        {
+            CultureInfo previous = CultureInfo.CurrentCulture;
+            try
+            {
+                CultureInfo.CurrentCulture = new CultureInfo("pl-PL");
+                Assert.Equal("12m", WingHudText.FormatDistanceCompact(12.4f));
+                Assert.Equal("850m", WingHudText.FormatDistanceCompact(850f));
+                Assert.Equal("1.8k", WingHudText.FormatDistanceCompact(1840f));
+                Assert.Equal("12.4k", WingHudText.FormatDistanceCompact(12400f));
+                Assert.Equal("0m", WingHudText.FormatDistanceCompact(-5f));
+                Assert.Equal("0m", WingHudText.FormatDistanceCompact(float.NaN));
+            }
+            finally
+            {
+                CultureInfo.CurrentCulture = previous;
+            }
+        }
+
+        [Fact]
+        public void CriticalAlertShowsUrgentLimitsAndBingoOnly()
+        {
+            Assert.Equal("GCAS", WingHudText.CriticalAlert(new BindingReport { GcasActive = true, CollisionActive = true }, "B 4:05"));
+            Assert.Equal("COLL", WingHudText.CriticalAlert(new BindingReport { CollisionActive = true }, "B 4:05"));
+            Assert.Equal("B 4:05", WingHudText.CriticalAlert(new BindingReport { BankBy = ConstraintId.Terrain }, "B 4:05"));
+            Assert.Equal("", WingHudText.CriticalAlert(new BindingReport { BankBy = ConstraintId.Terrain }, ""));
+            Assert.Equal("", WingHudText.CriticalAlert(new BindingReport { NzBy = ConstraintId.Envelope }, ""));
+            Assert.Equal("", WingHudText.CriticalAlert(new BindingReport { VerticalBy = ConstraintId.Terrain }, ""));
+            Assert.Equal("", WingHudText.CriticalAlert(new BindingReport { SpeedBy = ConstraintId.Envelope }, ""));
+        }
+
+        [Fact]
+        public void FormatDistanceUsesMetresAndCompactKilometresInvariantly()
+        {
+            CultureInfo previous = CultureInfo.CurrentCulture;
+            try
+            {
+                CultureInfo.CurrentCulture = new CultureInfo("pl-PL");
+                Assert.Equal("  12m", WingHudText.FormatDistance(12.4f));
+                Assert.Equal(" 850m", WingHudText.FormatDistance(850f));
+                Assert.Equal(" 1.8k", WingHudText.FormatDistance(1840f));
+                Assert.Equal("12.4k", WingHudText.FormatDistance(12400f));
+                Assert.Equal("   0m", WingHudText.FormatDistance(-15f));
+                Assert.Equal("   0m", WingHudText.FormatDistance(float.NaN));
+            }
+            finally
+            {
+                CultureInfo.CurrentCulture = previous;
+            }
+        }
+
+        [Fact]
+        public void HudMemberFormatsCompactAsciiRows()
+        {
+            string slot = WingHudText.HudMember("A2", "SLOT", 12f, "");
+            Assert.Equal("A2 SLOT    12m", slot);
+            Assert.All(slot, ch => Assert.True(ch < 128));
+
+            string fight = WingHudText.HudMember("A3", "FIGHT", 1840f, "");
+            Assert.Equal("A3 FIGHT  1.8k", fight);
+            Assert.All(fight, ch => Assert.True(ch < 128));
+
+            string alert = WingHudText.HudMember("B4", "RTB", 4200f, "GCAS");
+            Assert.Equal("B4 RTB    4.2k GCAS", alert);
+            Assert.All(alert, ch => Assert.True(ch < 128));
         }
     }
 }

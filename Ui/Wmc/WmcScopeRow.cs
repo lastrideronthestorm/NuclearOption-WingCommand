@@ -6,12 +6,11 @@ using UnityEngine;
 
 namespace WingCommand
 {
-    /// <summary>Who the page's orders go to (spec bezel v2 §5): a key word, the scope in words, then ALL and a chip per element in
-    /// use. TACTICAL, FORM and PLAN each build one; they all read and write the one selection, so the scope never differs between
-    /// tabs.</summary>
+    /// <summary>Who the page's orders go to: a slim integrated pill row (ALL, A, B, C, D) styled in the live vanilla palette,
+    /// reading and writing the shared selection so scope never differs between tabs.</summary>
     internal sealed class WmcScopeRow
     {
-        private const float ChipGap = 3f, AllWidth = 38f, KeyW = 60f, TextW = 126f;
+        private const float ChipGap = 3f, AllWidth = 42f, KeyW = 46f, TextW = 112f;
 
         private readonly Dictionary<string, AvButton> ids;
         private readonly string prefix;
@@ -41,20 +40,26 @@ namespace WingCommand
             float h = BezelLayout.ScopeRow - 4f;
             AvStyled.Box(page, new Rect(x, y, width, BezelLayout.ScopeRow), "row");
             AvStyled.Label(page, new Rect(x + 8f, y - 2f, KeyW, h), key, "metric-key");
-            scopeText = WmcKit.Text(page, new Rect(x + 8f + KeyW, y - 2f, TextW, h), "row-name");
-            chipsEnd = x + width - 2f;
-            float allX = x + 8f + KeyW + TextW + 4f;
+
+            float allX = x + 8f + KeyW + 4f;
             allChip = AvStyled.Button(page, new Rect(allX, y - 2f, AllWidth, h), "ALL", "btn", PickAll, AvButtonStyle.Toggle);
             allChip.WithTooltip("Orders go to the whole wing.");
+            WmcVanillaTheme.ApplyButton(allChip, WmcBtnTone.Pill, latched: true);
             ids[prefix + "all"] = allChip;
+
             for (int e = 0; e < elementChips.Length; e++)
             {
                 int k = e;
                 elementChips[e] = AvStyled.Button(page, new Rect(allX + AllWidth + ChipGap, y - 2f, 40f, h), ElementRoster.Letter(e),
                     "btn", () => PickElement(k), AvButtonStyle.Toggle);
                 elementChips[e].gameObject.SetActive(false);
+                WmcVanillaTheme.ApplyButton(elementChips[e], WmcBtnTone.Pill, latched: false);
                 ids[prefix + "el" + e] = elementChips[e];
             }
+
+            chipsEnd = x + width - TextW - 10f;
+            scopeText = WmcKit.Text(page, new Rect(x + width - TextW - 6f, y - 2f, TextW, h), "row-sub",
+                TextAlignmentOptions.MidlineRight);
         }
 
         private void PickAll()
@@ -86,7 +91,9 @@ namespace WingCommand
                 scopeLabelShown = c.ScopeLabel;
                 WmcKit.Set(scopeText, WmcWords.ScopeText(c.ScopeLabel, inScope));
             }
-            allChip.SetLatched(c.Scope.Kind == ScopeKind.Wing);
+            bool isAll = c.Scope.Kind == ScopeKind.Wing;
+            allChip.SetLatched(isAll);
+            WmcVanillaTheme.ApplyButton(allChip, WmcBtnTone.Pill, isAll);
 
             bool changed = false;
             int used = 0;
@@ -102,16 +109,21 @@ namespace WingCommand
             }
             if (changed) PlaceChips(used);
             for (int e = 0; e < elementChips.Length; e++)
-                if (chipInUse[e]) elementChips[e].SetLatched(c.Scope.Kind == ScopeKind.Element && c.Scope.Element == e);
+                if (chipInUse[e])
+                {
+                    bool active = c.Scope.Kind == ScopeKind.Element && c.Scope.Element == e;
+                    elementChips[e].SetLatched(active);
+                    WmcVanillaTheme.ApplyButton(elementChips[e], WmcBtnTone.Pill, active);
+                }
         }
 
-        /// <summary>Element chips share what ALL (and [+]) leave; a chip too narrow for "B · VIPER" shows its letter (the name is
-        /// in the tooltip).</summary>
         private void PlaceChips(int used)
         {
             float h = BezelLayout.ScopeRow - 4f;
-            float start = x + 8f + KeyW + TextW + 4f + AllWidth + ChipGap;
-            float w = used > 0 ? (chipsEnd - start - ChipGap * (used - 1)) / used : 0f;
+            float start = x + 8f + KeyW + 4f + AllWidth + ChipGap;
+            float maxW = 58f;
+            float avail = Mathf.Max(0f, chipsEnd - start);
+            float w = used > 0 ? Mathf.Min(maxW, (avail - ChipGap * (used - 1)) / used) : 0f;
             int k = 0;
             for (int e = 0; e < elementChips.Length; e++)
             {
@@ -122,7 +134,6 @@ namespace WingCommand
                 string letter = ElementRoster.Letter(e), name = chipNames[e];
                 bool named = !string.IsNullOrEmpty(name) && name != letter;
                 string full = named ? letter + " · " + name : letter;
-                // ~6.5 px a character at 10 px bold; the button keeps a 12 px margin.
                 chip.SetText(full.Length * 6.5f <= w - 12f ? full : letter);
                 chip.WithTooltip("Orders go to element " + full + ".");
                 k++;

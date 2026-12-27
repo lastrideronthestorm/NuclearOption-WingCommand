@@ -57,6 +57,14 @@ namespace WingCommand
             {
                 WingNet.Fail(e);   // review M6c I2: a transport fault must not stop the AI's tick
             }
+            try
+            {
+                WingCommandWheel.TickGlobalCapture();
+            }
+            catch (Exception e)
+            {
+                Plugin.Logger.LogWarning("[CommandWheel] global capture failed: " + e.Message);
+            }
             bool playable = InPlayableState;
             if (playable != active)
             {

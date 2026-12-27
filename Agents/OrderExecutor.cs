@@ -10,6 +10,8 @@ namespace WingCommand
     internal static class OrderExecutor
     {
         private static readonly List<Unit> units = new List<Unit>();
+        private static readonly List<uint> awacsChosen = new List<uint>(FormationCatalog.MaxSlots);
+        private static readonly AwacsCandidate[] awacsCandidates = new AwacsCandidate[FormationCatalog.MaxSlots];
 
         public static OrderResult Execute(WingOrder o)
         {
@@ -54,9 +56,17 @@ namespace WingCommand
 
         private static OrderResult Task(WingService w, WingOrder o)
         {
+            if (o.Task != null && o.Task.Awacs) return AwacsTask(w, o);
             // A LAND or CARGO point needs a helicopter among those it goes to; refused before anyone detaches.
             if (Settles(o.Task, out bool cargo) && !w.CanSettle(Who(w, o.Scope), cargo, out string why))
                 return OrderResult.Refused("Cannot land there: " + why);
+            if (o.Scope.Kind == ScopeKind.Wing && w.HasActiveAwacs && w.HasNonAwacsMembers)
+            {
+                for (int e = 1; e < ElementRoster.MaxElements; e++)
+                    if (w.Roster.InUse(e) && !w.IsAwacsElement(e)) w.MergeElement(e, o.Reason);
+                OrderResult wr = w.OrderElement(0, o.Task, o.Reason);
+                return wr.Accepted ? OrderResult.Acked($"Wing: {TaskWords(o.Task)}", 0) : OrderResult.Refused("Wing cannot: " + wr.Reason);
+            }
             ScopeTarget t = w.Roster.Resolve(o.Scope);
             if (t.Element < 0) return OrderResult.Refused("Wing cannot: " + t.Reason);
             if (t.Everyone) MergeAll(w, o.Reason);
@@ -69,6 +79,61 @@ namespace WingCommand
             }
             string who = t.Element == 0 ? "Wing" : w.Roster.Name(t.Element);
             return OrderResult.Acked($"{who}: {TaskWords(o.Task)}", t.Element);
+        }
+
+        private static OrderResult AwacsTask(WingService w, WingOrder o)
+        {
+            Func<WingMember, bool> who = o.Scope.Kind == ScopeKind.Wing ? null : Who(w, o.Scope);
+            int count = 0;
+            foreach (WingMember m in w.Members)
+            {
+                if (m.Released || !m.Alive || (object)m.Aircraft == null) continue;
+                if (who != null && !who(m)) continue;
+                if (count >= awacsCandidates.Length) break;
+                awacsCandidates[count++] = new AwacsCandidate
+                {
+                    Id = m.Aircraft.persistentID.Id,
+                    Number = m.Number,
+                    Capability = WingService.AwacsCapabilityOf(m.Aircraft),
+                };
+            }
+            if (!AwacsRules.Pick(awacsCandidates, count, o.Scope.Kind, awacsChosen, out string refusal))
+                return OrderResult.Refused("Wing cannot: " + refusal);
+
+            ScopeTarget t = w.Roster.ResolveAwacs(awacsChosen);
+            if (t.Element < 0) return OrderResult.Refused("Wing cannot: " + t.Reason);
+
+            float sumY = 0f;
+            int airborne = 0;
+            foreach (WingMember m in w.Members)
+            {
+                if (m.Released || !m.Alive || m.OnGround || (object)m.Aircraft == null) continue;
+                if (!awacsChosen.Contains(m.Aircraft.persistentID.Id)) continue;
+                sumY += m.Last.Pos.Y;
+                airborne++;
+            }
+
+            float currentY = airborne > 0 ? sumY / airborne
+                : w.Player != null && w.Player.radarAlt > WingCommands.OrderHeightMin ? w.Player.GlobalPosition().y : 0f;
+            float reqAlt = !float.IsNaN(o.Task.Altitude) ? o.Task.Altitude
+                : o.Task.Points != null && o.Task.Points.Length > 0 ? o.Task.Points[0].Altitude : float.NaN;
+            o.Task.Altitude = AwacsRules.OrbitAltitude(reqAlt, currentY, w.FloorY, WingPlanner.MaxAltitude);
+            o.Task.OrbitRadius = o.Task.OrbitRadius > 0f
+                ? AwacsRules.ClampOrbitRadius(o.Task.OrbitRadius)
+                : WingConfig.DefaultAwacsOrbitRadius;
+            if (o.Task.Points != null && o.Task.Points.Length > 0) o.Task.Points[0].Altitude = float.NaN;
+
+            OrderResult r = w.OrderElement(t.Element, o.Task, o.Reason);
+            if (!r.Accepted)
+            {
+                if (t.Detached) w.Roster.UndoDetach();
+                return OrderResult.Refused("Wing cannot: " + r.Reason);
+            }
+            if (t.Element > 0 && w.Roster.Name(t.Element) == ElementRoster.Letter(t.Element))
+                w.Roster.Rename(t.Element, "AWACS");
+            w.ActivateAwacsElement(t.Element);
+            string whoName = t.Element == 0 ? "Wing" : w.Roster.Name(t.Element);
+            return OrderResult.Acked($"{whoName}: AWACS station ({AwacsRules.OrbitLabel(o.Task.OrbitRadius)})", t.Element);
         }
 
         private static bool Settles(WingTask t, out bool cargo)
@@ -87,6 +152,7 @@ namespace WingCommand
         private static string TaskWords(WingTask t)
         {
             if (t == null) return "forming up";
+            if (t.Awacs) return "on AWACS station";
             if (t.GuardRadius > 0f) return t.Kind == TaskKind.Patrol ? "sweeping the area" : "on CAP";
             switch (t.Kind)
             {
@@ -103,6 +169,18 @@ namespace WingCommand
         {
             if (scope.Kind == ScopeKind.Wing)
             {
+                if (w.HasActiveAwacs && w.HasNonAwacsMembers)
+                {
+                    for (int e = 1; e < ElementRoster.MaxElements; e++)
+                        if (w.Roster.InUse(e) && !w.IsAwacsElement(e)) w.MergeElement(e, reason);
+                    if (w.Planner.Active && !w.IsAwacsElement(0)) w.OrderElement(0, WingTask.Form(), reason);
+                    Func<WingMember, bool> nonAwacs = m => !w.IsAwacs(m);
+                    w.Disengage(nonAwacs);
+                    w.TakeOff(nonAwacs);
+                    foreach (WingMember m in w.Members)
+                        if (!m.Released && nonAwacs(m)) m.Brain.FormUp(w.MissionTime, w.Events);
+                    return OrderResult.Acked("Form up (AWACS stays on station)", 0);
+                }
                 MergeAll(w, reason);
                 w.FormUp(reason);
                 return OrderResult.Acked("Form up", 0);
@@ -137,6 +215,18 @@ namespace WingCommand
                 {
                     int n = w.Ecm(who, out bool started);
                     if (n == 0) return OrderResult.Refused("Nobody in scope carries a jammer");
+                    if (started)
+                    {
+                        bool allAwacs = true;
+                        int jamming = 0;
+                        foreach (WingMember m in w.Members)
+                        {
+                            if (m.Released || !m.Alive || m.OnGround || (who != null && !who(m)) || !m.Jammer.HasJammer(m.Aircraft)) continue;
+                            jamming++;
+                            if (!w.IsAwacs(m)) allAwacs = false;
+                        }
+                        if (jamming > 0 && allAwacs) return OrderResult.Acked("AWACS: ECM continuous");
+                    }
                     return OrderResult.Acked(started ? $"{n} jamming for {WingService.EcmSeconds:0} s" : "ECM off");
                 }
                 case OrderKind.Maneuver:

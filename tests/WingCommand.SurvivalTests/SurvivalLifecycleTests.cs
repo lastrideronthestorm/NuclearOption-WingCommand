@@ -362,7 +362,7 @@ namespace WingCommand
             var aircraft = Plane();
             var pilot = WingPilotRoster.Assign(aircraft);
             pilot.Perks.Add(PilotPerk.Toughness);
-            object[] args = { aircraft.Pilot, 110f, 0f, 0f, 0f, 100f, (byte)0 };
+            object[] args = { aircraft.Pilot, 110f, 0f, 0f, 0f, 100f, new PilotIndex(0) };
             typeof(WingPilotFatalDamagePatch).GetMethod("Prefix", BindingFlags.NonPublic | BindingFlags.Static).Invoke(null, args);
             Assert.Equal(55f, args[1]);
             Assert.Null(pilot.LossCause);
@@ -382,7 +382,7 @@ namespace WingCommand
             string airframe = pilot.LastAircraft;
             var hook = typeof(WingPilotFatalDamagePatch).GetMethod("Prefix", BindingFlags.NonPublic | BindingFlags.Static);
             object[] args = { aircraft.Pilot, projectile, blast, fire, impact,
-                projectile + blast + fire + impact, (byte)0 };
+                projectile + blast + fire + impact, new PilotIndex(0) };
             hook.Invoke(null, args);
             Assert.Null(pilot.LossCause); // Exactly zero HP is not fatal in the native hook.
             args[5] = 100f;
@@ -390,10 +390,10 @@ namespace WingCommand
             hook.Invoke(null, args);
             Assert.Null(pilot.LossCause);
             aircraft.Pilot.ejected = false;
-            args[6] = (byte)1;
+            args[6] = new PilotIndex(1);
             hook.Invoke(null, args);
             Assert.Null(pilot.LossCause); // Secondary crew must not retire the assigned pilot.
-            args[6] = (byte)0;
+            args[6] = new PilotIndex(0);
             hook.Invoke(null, args);
             Assert.Equal(cause, pilot.LossCause);
 
@@ -507,7 +507,7 @@ namespace WingCommand
             // NotchExpert disrupts radar missiles when beaming.
             pilot.Perks.Clear();
             pilot.Perks.Add(PilotPerk.NotchExpert);
-            aircraft.rb.velocity = new Vector3(100, 0, 0);
+            aircraft.rb.linearVelocity = new Vector3(100, 0, 0);
             missile = new Missile { targetID = 1, Seeker = "ARH" };
             aim = aircraft.GlobalPosition();
             Random.Next = 0.2f;

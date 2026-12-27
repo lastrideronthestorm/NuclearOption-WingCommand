@@ -38,7 +38,7 @@ namespace WingCommand
     /// member of the group is airborne. A member removed on the ground (lost, released) never blocks its row.</summary>
     internal sealed class DepartureSequencer
     {
-        public static float RowInterval = 10f, GatherTimeout = 90f, ClearHeight = 75f;
+        public static float RowInterval = 4f, GatherTimeout = 60f, ClearHeight = 45f;
 
         public bool NativeLandingPending, RunwayBusy;
         public bool RunwayLocked { get; private set; }

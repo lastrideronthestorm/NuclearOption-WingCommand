@@ -55,5 +55,17 @@ namespace WingCommand.PureTests
             WingTask t = WingTask.Move(Waypoint.At(3000f, 4000f));
             Assert.StartsWith("MOVE · leg 1/1 · 5.0 km", TaskCard.Text(t, 0, new Vec3(0f, 9000f, 0f), 250f));
         }
+
+        [Fact]
+        public void AwacsTaskDisplaysAwacsLabel()
+        {
+            Assert.Equal("AWACS · ON STATION", TaskCard.Short(WingTask.AwacsOrbit(Waypoint.At(0f, 500f)), -1, Vec3.Zero, 200f));
+            Assert.Equal("AWACS · 4.0 km · ETA 0:20", TaskCard.Text(WingTask.AwacsOrbit(Waypoint.At(0f, 4000f)), -1, Vec3.Zero, 200f));
+
+            WingTask sized = WingTask.AwacsOrbit(Waypoint.At(0f, 0f), orbitRadius: 10000f);
+            Assert.Equal("AWACS · ON STATION", TaskCard.Short(sized, -1, new Vec3(10200f, 4000f, 0f), 200f));
+            Assert.Equal("AWACS · R 10.0 KM · on station", TaskCard.Text(sized, -1, new Vec3(10200f, 4000f, 0f), 200f));
+            Assert.Equal("AWACS · R 10.0 KM · 20.0 km · ETA 1:40", TaskCard.Text(sized, -1, new Vec3(20000f, 4000f, 0f), 200f));
+        }
     }
 }

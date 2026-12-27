@@ -252,6 +252,15 @@ namespace WingCommand.PureTests
             Assert.Equal(BezelLayout.RecentMax, BezelLayout.RecentRows(2000f));
         }
 
+        [Theory]
+        [InlineData(420f)]
+        [InlineData(720f)]
+        public void StreamlinedCommandDeckFitsBothShortAndTallDocks(float body)
+        {
+            float fixedH = BezelLayout.TacticalCommandFixed(3);
+            Assert.True(fixedH <= body, "command fixed " + fixedH + " > body " + body);
+        }
+
         [Fact]
         public void TheFormPreviewGrowsWithTheDock()
         {

@@ -10,7 +10,7 @@ namespace WingCommand
     internal static class PilotSkill
     {
         public static float BasePrecision = 0.9f, PrecisionPerRank = 0.06f, MaxPrecision = 1.2f, InstinctPrecision = 0.05f;
-        public static float BaseAggression = 0.4f, AggressionPerRank = 0.05f, MaxAggression = 0.8f;
+        public static float BaseAggression = 0.78f, AggressionPerRank = 0.04f, MaxAggression = 0.96f;
         public static float EnergyFighterAggression = 0.1f, ApexHunterAggression = 0.05f;
 
         public static void For(WingRank rank, IReadOnlyList<PilotPerk> perks, float rankEffect, out float precision, out float aggression)

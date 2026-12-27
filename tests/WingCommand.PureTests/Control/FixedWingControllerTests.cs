@@ -142,5 +142,40 @@ namespace WingCommand.PureTests
             Assert.InRange(o.Pitch, -1f, 1f);
             Assert.InRange(o.Throttle, 0f, 1f);
         }
+
+        [Fact]
+        public void HighSpeedFighterTrimThrottleDoesNotSaturateAtCruise()
+        {
+            AirframeProfile wyvern = AirframeProfile.Derive(new ProfileInputs
+            {
+                UnitName = "X-02S", Class = AirframeClass.FixedWing, MaxSpeed = 850f, PidReferenceAirspeed = 180f,
+                CruiseThrottle = 0.99f, CornerSpeed = 180f, GLimit = 9f,
+            });
+            float trim = FixedWingController.TrimThrottle(Level(250f), wyvern, 1f);
+            Assert.True(trim < 0.85f, $"expected trim < 0.85 at 250 m/s, got {trim:0.00}");
+        }
+
+        [Fact]
+        public void AirbrakeReleasesWhenCommandWantsPositiveEnergyOrAircraftIsSlow()
+        {
+            var c = new FixedWingController();
+            ControlOutput o = default;
+            AircraftState climbingFast = Level(200f);
+            climbingFast.Acc = Vec3.Forward * (30f * Scalar.G / 200f);
+            for (int i = 0; i < 45; i++) o = c.Step(Cmd(energy: -120f), climbingFast, Fighter, Dt);
+            Assert.True(o.Airbrake);
+            for (int i = 0; i < 70; i++) o = c.Step(Cmd(energy: 20f), climbingFast, Fighter, Dt);
+            Assert.False(o.Airbrake);
+            Assert.True(o.Throttle > 0.1f, $"expected throttle > 0.1 after release, got {o.Throttle:0.00}");
+
+            var c2 = new FixedWingController();
+            AircraftState fast = Level(200f);
+            fast.Acc = Vec3.Forward * (-60f * Scalar.G / 200f);
+            for (int i = 0; i < 45; i++) o = c2.Step(Cmd(energy: -120f), fast, Fighter, Dt);
+            Assert.True(o.Airbrake);
+            AircraftState slow = Level(50f);
+            o = c2.Step(Cmd(energy: -120f), slow, Fighter, Dt);
+            Assert.False(o.Airbrake);
+        }
     }
 }

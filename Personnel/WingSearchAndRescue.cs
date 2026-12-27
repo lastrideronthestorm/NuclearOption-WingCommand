@@ -32,7 +32,7 @@ namespace WingCommand
         public static void Forget(PersistentID id) => survivors.Remove(id);
 
         internal static WingPilot PilotOf(PilotDismounted native) =>
-            native != null && native.pilotNumber == 0 &&
+            native != null && native.pilotNumber.IsPrimary &&
             survivors.TryGetValue(native.parentUnit, out Survivor survivor) && survivor.Native == native
                 ? survivor.Pilot : null;
 
@@ -46,7 +46,7 @@ namespace WingCommand
 
         internal static void Track(PilotDismounted native)
         {
-            if (native == null || !native.IsServer || native.pilotNumber != 0) return;
+            if (native == null || !native.IsServer || !native.pilotNumber.IsPrimary) return;
             if (survivors.TryGetValue(native.parentUnit, out Survivor pending))
             {
                 if (pending.Native != null || pending.Pilot.Lost) return;
@@ -117,7 +117,7 @@ namespace WingCommand
 
         internal static void Observe(PilotDismounted native)
         {
-            if (native == null || !native.IsServer || native.pilotNumber != 0) return;
+            if (native == null || !native.IsServer || !native.pilotNumber.IsPrimary) return;
             if (native.animationState == PilotDismounted.PilotState.dead)
                 Settle(native.parentUnit, PilotRecoveryStatus.None, true, "KIA after ejection");
             else if (native.unitState == Unit.UnitState.Returned)
@@ -135,7 +135,7 @@ namespace WingCommand
 
         internal static void Captured(PilotDismounted native, Unit captor)
         {
-            if (ReferenceEquals(native, null) || !native.IsServer || captor == null || native.pilotNumber != 0) return;
+            if (ReferenceEquals(native, null) || !native.IsServer || captor == null || !native.pilotNumber.IsPrimary) return;
             if (native.animationState == PilotDismounted.PilotState.dead) return;
             bool friendly = native.NetworkHQ != null && captor.NetworkHQ == native.NetworkHQ;
             if (friendly && survivors.TryGetValue(native.parentUnit, out Survivor survivor))

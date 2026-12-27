@@ -10,11 +10,12 @@ namespace WingCommand
         /// <summary>"2 ATK · 1 FORM · 1 DEF" in that order (then RTB, GND); NONE for nobody.</summary>
         public static string Posture(SnapshotMember[] rows, int count)
         {
-            int atk = 0, form = 0, def = 0, rtb = 0, gnd = 0;
+            int atk = 0, form = 0, awacs = 0, def = 0, rtb = 0, gnd = 0;
             for (int i = 0; i < count; i++)
                 switch ((MemberDuty)rows[i].Duty)
                 {
                     case MemberDuty.Engaged: atk++; break;
+                    case MemberDuty.Awacs: awacs++; break;
                     case MemberDuty.Defending: def++; break;
                     case MemberDuty.Recovering: rtb++; break;
                     case MemberDuty.Grounded:
@@ -24,6 +25,7 @@ namespace WingCommand
             var sb = new StringBuilder();
             Part(sb, atk, "ATK");
             Part(sb, form, "FORM");
+            Part(sb, awacs, "AWACS");
             Part(sb, def, "DEF");
             Part(sb, rtb, "RTB");
             Part(sb, gnd, "GND");
@@ -57,6 +59,7 @@ namespace WingCommand
                 case MapMode.Off: return null;
                 case MapMode.Attack: return "RIGHT-CLICK AN ENEMY · SHIFT ADDS";
                 case MapMode.Route: return "RIGHT-CLICK TO ADD POINTS";
+                case MapMode.Awacs: return "R-CLICK OR DRAG ORBIT SIZE";
                 default: return "RIGHT-CLICK A POINT";
             }
         }

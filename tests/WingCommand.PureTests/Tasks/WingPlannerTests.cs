@@ -421,5 +421,26 @@ namespace WingCommand.PureTests
             Assert.Equal(1, events.CountOf(WingEventKind.WaypointReached));
             Assert.True((at - new Vec3(0f, at.Y, 6000f)).Horizontal.Length <= WingPlanner.SettleArriveRadius + 20f);
         }
+
+        [Fact]
+        public void CustomAwacsOrbitRadiusFliesAtRequestedRadiusAndRejectsInvalid()
+        {
+            var p = new WingPlanner(1);
+            var events = new WingEventRing();
+            WingTask bad = new WingTask { Kind = TaskKind.Orbit, Points = new[] { Waypoint.At(0f, 0f) }, OrbitRadius = -500f };
+            Assert.Contains("orbit radius", p.Apply(bad, Wing(), 0f, events).Reason);
+
+            WingSnapshot w = Wing();
+            w.AnchorPos = new Vec3(10000f, 4000f, 0f);
+            w.AnchorVel = new Vec3(0f, 0f, -170f);
+            w.Centroid = w.AnchorPos;
+            w.MeanVel = w.AnchorVel;
+            WingTask awacs = WingTask.AwacsOrbit(Waypoint.At(0f, 0f), orbitRadius: 10000f);
+            awacs.Altitude = 4000f;
+            Assert.True(p.Apply(awacs, w, 0f, events).Accepted);
+            Run(p, w, events, 0f, 180f);
+            float dist = (p.Lead.Position - new Vec3(0f, p.Lead.Position.Y, 0f)).Horizontal.Length;
+            Assert.InRange(dist, 9200f, 10800f);
+        }
     }
 }

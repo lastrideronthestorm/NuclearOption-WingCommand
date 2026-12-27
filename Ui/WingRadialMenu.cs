@@ -22,7 +22,7 @@ namespace WingCommand
         private const float RestoreAfterSeconds = 6f;
 
         private static WingMenuAction rootEntry;
-        private static WingMenuAction[] mainMenu, callMenu, formationMenu, spacingMenu, autopilotMenu, combatMenu, recoverMenu, ordersMenu;
+        private static WingMenuAction[] mainMenu, advancedMenu, callMenu, formationMenu, spacingMenu, autopilotMenu, combatMenu, recoverMenu, ordersMenu;
         private static RadialMenuAction[] stockActions;
         private static RadialMenuAction[] baselineWheel;
         private static bool inSubmenu;
@@ -102,20 +102,31 @@ namespace WingCommand
 
             if (rootEntry == null) rootEntry = WingMenuAction.Create(RootLabel, _ => Swap(mainMenu, submenu: true));
 
+            // Surface the same 5 basic commands directly on the first Wing Command page, with More... for all deep menus.
             mainMenu = new[]
             {
-                Icon(WingMenuAction.Create("Call Wingmen", _ => Swap(callMenu, submenu: true)), "airframe"),
                 Leaf("Form Up", WingCommands.FormUp, "rejoin"),
+                Leaf("Attack Target", WingCommands.AttackTarget, "attack"),
+                Leaf("Engage", WingCommands.Engage, "engage"),
+                Leaf("Orbit Here", WingCommands.OrbitHere, "orbit"),
+                Leaf("RTB", WingCommands.Rtb, "rtb"),
+                Icon(WingMenuAction.Create("More...", _ => Swap(advancedMenu, submenu: true)), "selection"),
+            };
+            advancedMenu = new[]
+            {
+                Icon(WingMenuAction.Create("Call Wingmen", _ => Swap(callMenu, submenu: true)), "airframe"),
                 Icon(WingMenuAction.Create("Formation", _ => ShowFormation()), "formation"),
                 Icon(WingMenuAction.Create("Spacing", _ => ShowSpacing()), "posture"),
                 Icon(WingMenuAction.Create("Autopilot", _ => ShowAutopilot()), "move"),
                 Icon(WingMenuAction.Create("Combat", _ => Swap(combatMenu, submenu: true)), "selection"),
                 Icon(WingMenuAction.Create("Recover", _ => Swap(recoverMenu, submenu: true)), "rtb"),
                 Icon(WingMenuAction.Create("Orders", _ => Swap(ordersMenu, submenu: true)), "move"),
+                Icon(WingMenuAction.Create("Back", _ => Swap(mainMenu, submenu: true)), "back"),
             };
             ordersMenu = new[]
             {
                 Leaf("Orbit Here", WingCommands.OrbitHere, "move"),
+                Leaf("AWACS Here", WingCommands.AwacsHere, "orbit"),
                 Leaf("Hold Here", WingCommands.HoldHere, "move"),
                 Leaf("Move Ahead", WingCommands.MoveAhead, "move"),
                 Leaf("Scout Ahead", WingCommands.ScoutAhead, "move"),
@@ -190,6 +201,7 @@ namespace WingCommand
 
             ApplyAppearance(rootEntry, template(0), "root");
             ApplyAll(mainMenu, template);
+            ApplyAll(advancedMenu, template);
             ApplyAll(callMenu, template);
             ApplyAll(formationMenu, template);
             ApplyAll(spacingMenu, template);
@@ -239,7 +251,7 @@ namespace WingCommand
             return action;
         }
 
-        private static WingMenuAction Back() => Icon(WingMenuAction.Create("Back", _ => Swap(mainMenu, submenu: true)), "back");
+        private static WingMenuAction Back() => Icon(WingMenuAction.Create("Back", _ => Swap(advancedMenu, submenu: true)), "back");
 
         /// <summary>A command that runs and then restores the stock wheel.</summary>
         private static WingMenuAction Leaf(string label, Action action, string iconKey) =>
@@ -303,6 +315,7 @@ namespace WingCommand
             baselineWheel = null;
             inSubmenu = false;
             Destroy(ref mainMenu);
+            Destroy(ref advancedMenu);
             Destroy(ref callMenu);
             Destroy(ref formationMenu);
             Destroy(ref spacingMenu);

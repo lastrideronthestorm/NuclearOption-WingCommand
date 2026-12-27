@@ -188,35 +188,21 @@ namespace WingCommand
 
         /// <summary>The `.row` fill for a <see cref="WmcStyle"/> row key: rest, hover (`.row:hover`) or selected
         /// (`.row:armed`).</summary>
-        public static Color RowColor(string key)
-        {
-            AvStyle style = key == "hover" ? AvStyleHost.Style("row", "hover")
-                : key == "selected" ? AvStyleHost.Style("row", "armed") : AvStyleHost.Style("row");
-            return AvStyleHost.Resolve(style.Background, AvTheme.SurfaceInert);
-        }
+        public static Color RowColor(string key) =>
+            key == "hover" ? WmcVanillaTheme.SurfaceRaised
+            : key == "selected" ? WmcVanillaTheme.SurfaceSelected
+            : WmcVanillaTheme.SurfaceInert;
 
-        private static readonly Dictionary<string, Color> railColors = new Dictionary<string, Color>();
-
-        /// <summary>Colours a rail by its stylesheet class, each class resolved once (no string per refresh: review P1 m6).
-        /// ponytail: a theme change mid-mission keeps the first colours; clear the cache on theme change if that matters.</summary>
+        /// <summary>Colours a rail directly from the live vanilla palette.</summary>
         public static void SetRail(Image rail, string railClass)
         {
             if (rail == null) return;
-            // Pages speak in chip states (live, warn); the sheet's rails are ready / armed / locked (review of R4b).
-            railClass = WmcStyle.RailOf(railClass);
-            if (!railColors.TryGetValue(railClass, out Color c))
-            {
-                AvStyle style = AvStyleHost.Style("rail " + railClass);
-                c = AvStyleHost.Resolve(style.Background, AvTheme.RailInert);
-                railColors[railClass] = c;
-            }
+            Color c = WmcVanillaTheme.RailColor(railClass);
             if (rail.color != c) rail.color = c;
         }
 
         /// <summary>The row-value colour of a level class ("ok", "warn", "bad", "").</summary>
-        public static Color LevelColor(string level) =>
-            level == "bad" ? AvTheme.RailDanger : level == "warn" ? AvTheme.RailCaution : level == "ok" ? AvTheme.RailReady
-            : AvTheme.TextPrimary;
+        public static Color LevelColor(string level) => WmcVanillaTheme.LevelColor(level);
 
         /// <summary>Run an order only where orders run; otherwise say why (review focus 1).</summary>
         public static void Order(WmcContext c, Action act)

@@ -11,6 +11,7 @@ namespace WingCommand
         private int element = -1;
 
         public int Count => ids.Count;
+        public IReadOnlyList<uint> Ids => ids;
         public bool Contains(uint id) => ids.Contains(id);
         public uint Single => ids.Count == 1 ? ids[0] : 0u;
 

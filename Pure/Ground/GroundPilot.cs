@@ -60,21 +60,21 @@ namespace WingCommand
         /// round where it stands first (overnight 2026-09-28: a refitted FS-20 U-turned out of its stand into something).</summary>
         public static float TowTurnDeg = 100f, TowLookMetres = 20f;
         public static float ThresholdEntry = 10f, ClearedPastThreshold = 30f, LineupRunIn = 25f, AlignTail = 80f;
-        public static float LineupTolerance = 3f, LineupAlignDeg = 10f, StoppedSpeed = 0.5f;
+        public static float LineupTolerance = 3f, LineupAlignDeg = 15f, StoppedSpeed = 0.5f;
         public static float LiftOffHeight = 30f, HoverExitHeight = 3f, HoverExitReached = 5f;
         /// <summary>A helicopter still not up this long after starting its lift-off is moved out of its hangar, once (night-1 sim runs:
         /// a UH-90 hovered pinned under a roof for five minutes).</summary>
         public static float LiftOffStuckSeconds = 40f;
         /// <summary>Above this (m), a lift-off that stopped climbing clear of its hangar is airborne: it hands over, never moved.</summary>
         public static float LiftOffAirborneHeight = 2f;
-        public static float ClimbOutHeight = 150f, ClimbOutSeconds = 30f, ClimbOutAboveRunway = 300f, ClimbOutSpeedFactor = 1.3f;
+        public static float ClimbOutHeight = 65f, ClimbOutSeconds = 12f, ClimbOutAboveRunway = 300f, ClimbOutSpeedFactor = 1.6f;
         /// <summary>The takeoff roll rotates from <see cref="RotateFraction"/> × the takeoff speed toward
         /// <see cref="RotatePitchDeg"/> nose-up (pitch stick <see cref="RotateGain"/> per degree short), as the game's own
         /// takeoff aims up from 0.7 × takeoff speed; climb-out begins only above <see cref="WheelsOffHeight"/> radar altitude
         /// (the fly-by-wire is off on the wheels) and holds full throttle, as the game's does.</summary>
         public static float RotateFraction = 0.7f, RotatePitchDeg = 10f, RotateGain = 0.25f, RotateForceFactor = 1.1f, WheelsOffHeight = 1.5f;
         public static float RerouteCost = 1e4f, OppositeCost = 1000f, RelocateClearRadius = 30f, RelocateCancelMetres = 10f, RelocateSpanMargin = 10f;
-        public static float AlignSettleSeconds = 5f, LineUpSeconds = 120f, RollSeconds = 60f;
+        public static float AlignSettleSeconds = 1.5f, LineUpSeconds = 120f, RollSeconds = 60f;
         /// <summary>A line-up that has not moved for this long is put on its slot (day-1 sims: the turn from a hold point behind
         /// and beside the runway stuck at 85 % throttle, and the member was released when the line-up time ran out).</summary>
         public static float LineUpStuckSeconds = 20f;
@@ -151,6 +151,9 @@ namespace WingCommand
 
         /// <summary>The stand it taxis to or stands on (−1: none, or standing where it stopped).</summary>
         public int StandNode => standNode;
+        public int PathCount => path != null ? path.Length : 0;
+        public int PathProgress => progress;
+        public Vec3 PathPoint(int index) => path[index];
 
         /// <summary>A helicopter launched under a roof has hovered out of the hangar door.</summary>
         public bool ExitedHangar => exitedHangar;

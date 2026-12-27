@@ -35,7 +35,46 @@ namespace WingCommand.PureTests
         {
             var cmd = TrackingGuidance.Evaluate(Intent(new Vec3(0f, 2000f, 10000f), new Vec3(0f, 0f, 200f), afterburner: true),
                 At(new Vec3(0f, 2000f, 0f), new Vec3(0f, 0f, 200f)), Fighter);
-            Assert.Equal(280f, cmd.VelCmd.Z, 1);   // cap 80 over reference
+            float expected = Math.Min(Fighter.MaxSpeed - TrackingGuidance.CatchUpMargin, 200f + TrackingGuidance.CatchUpCap);
+            Assert.Equal(expected, cmd.VelCmd.Z, 1);
+        }
+
+        [Fact]
+        public void SlowingLeaderFarAwayDoesNotBrakeDistantWingman()
+        {
+            var fastFighter = new AirframeProfile { MaxSpeed = 400f, MilSpeed = 340f, ThrustAccelMax = 12f };
+            var intent = new FlightIntent
+            {
+                Ref = new RefState(new Vec3(0f, 2000f, 3000f), new Vec3(0f, 0f, 130f), new Vec3(0f, 0f, -8f)),
+                Limits = new SpeedLimits(fastFighter.MinimumSpeed(1f), fastFighter.MaxSpeed, true, true),
+                Precision = 1f,
+                Spacing = 80f,
+            };
+            var cmd = TrackingGuidance.Evaluate(intent, At(new Vec3(0f, 2000f, 0f), new Vec3(0f, 0f, 260f)), fastFighter);
+            Assert.True(cmd.VelCmd.Z >= 320f, $"expected sprint VelCmd.Z >= 320, got {cmd.VelCmd.Z:0.0}");
+            Assert.True(cmd.Accel.Z > 2f, $"expected acceleration > 2 m/s², got {cmd.Accel.Z:0.0}");
+        }
+
+        [Fact]
+        public void LeaderAccelerationFeedforwardAppliesNearSlot()
+        {
+            var nearIntent = Intent(new Vec3(0f, 2000f, 5f), new Vec3(0f, 0f, 200f));
+            nearIntent.Ref = new RefState(nearIntent.Ref.Pos, nearIntent.Ref.Vel, new Vec3(3f, 0f, -3f));
+            var zeroNearIntent = Intent(new Vec3(0f, 2000f, 5f), new Vec3(0f, 0f, 200f));
+            AircraftState s = At(new Vec3(0f, 2000f, 0f), new Vec3(0f, 0f, 200f));
+            GuidanceCommand nearWithAcc = TrackingGuidance.Evaluate(nearIntent, s, Fighter);
+            GuidanceCommand nearNoAcc = TrackingGuidance.Evaluate(zeroNearIntent, s, Fighter);
+            Assert.Equal(3f, nearWithAcc.Accel.X - nearNoAcc.Accel.X, 3);
+            Assert.Equal(-3f, nearWithAcc.Accel.Z - nearNoAcc.Accel.Z, 3);
+
+            var farIntent = Intent(new Vec3(0f, 2000f, TrackingGuidance.FeedforwardFarM + 100f), new Vec3(0f, 0f, 200f));
+            farIntent.Ref = new RefState(farIntent.Ref.Pos, farIntent.Ref.Vel, new Vec3(3f, 0f, -3f));
+            var zeroFarIntent = Intent(new Vec3(0f, 2000f, TrackingGuidance.FeedforwardFarM + 100f), new Vec3(0f, 0f, 200f));
+            AircraftState farState = At(new Vec3(0f, 2000f, 0f), new Vec3(0f, 0f, 250f));
+            GuidanceCommand farWithAcc = TrackingGuidance.Evaluate(farIntent, farState, Fighter);
+            GuidanceCommand farNoAcc = TrackingGuidance.Evaluate(zeroFarIntent, farState, Fighter);
+            Assert.Equal(0f, farWithAcc.Accel.X - farNoAcc.Accel.X, 3);
+            Assert.Equal(0f, farWithAcc.Accel.Z - farNoAcc.Accel.Z, 3);
         }
 
         [Fact]
@@ -72,6 +111,25 @@ namespace WingCommand.PureTests
                 At(new Vec3(0f, 2000f, 0f), new Vec3(0f, 0f, 120f)), Fighter);
             Assert.True(cmd.VelCmd.Z < 120f);
             Assert.True(cmd.VelCmd.Length >= Fighter.MinimumSpeed(1f) - 1e-3f);
+        }
+
+        [Fact]
+        public void AheadLowMemberKeepsClimbSpeedFloor()
+        {
+            float minClimb = TrackingGuidance.ClimbSpeedFactor * Fighter.MinimumSpeed(1f);
+
+            // Ahead of leader and 500 m below: slows below leader's 160 m/s, but retains 1.5 * Vmin(1g) to climb.
+            var lowAhead = TrackingGuidance.Evaluate(
+                Intent(new Vec3(0f, 2000f, 0f), new Vec3(0f, 0f, 160f)),
+                At(new Vec3(0f, 1500f, 1500f), new Vec3(0f, 0f, 120f)), Fighter);
+            Assert.True(lowAhead.VelCmd.Length >= minClimb - 1f, $"low-ahead VelCmd speed {lowAhead.VelCmd.Length:0.0} < {minClimb:0.0}");
+            Assert.True(lowAhead.VelCmd.Length < 160f, $"expected slowdown below 160 m/s, got {lowAhead.VelCmd.Length:0.0}");
+
+            // Level member ahead of leader is NOT inflated above Vmin(1g).
+            var levelAhead = TrackingGuidance.Evaluate(
+                Intent(new Vec3(0f, 2000f, 0f), new Vec3(0f, 0f, 160f)),
+                At(new Vec3(0f, 2000f, 1500f), new Vec3(0f, 0f, 120f)), Fighter);
+            Assert.True(levelAhead.VelCmd.Length < minClimb - 1f, $"level-ahead VelCmd speed {levelAhead.VelCmd.Length:0.0} unexpectedly inflated >= {minClimb:0.0}");
         }
 
         [Fact]

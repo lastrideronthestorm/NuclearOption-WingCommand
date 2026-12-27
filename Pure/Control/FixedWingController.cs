@@ -17,9 +17,9 @@ namespace WingCommand
     /// owner flies.</summary>
     internal sealed class FixedWingController
     {
-        public static float RollStickSlew = 4f, PitchStickSlew = 3f, ThrottleSlew = 1f;
-        public static float AirbrakeEngageError = -3f, AirbrakeReleaseError = -1.5f, AirbrakeEngageSeconds = 0.5f;
-        public static float AirbrakeMinOnSeconds = 1f;
+        public static float RollStickSlew = 5f, PitchStickSlew = 4f, ThrottleSlew = 1.2f;
+        public static float AirbrakeEngageError = -3f, AirbrakeReleaseError = -1.5f, AirbrakeEngageSeconds = 0.35f;
+        public static float AirbrakeMinOnSeconds = 0.95f;
         public static float ThrottleFloor = 0.01f, DryThrottleMax = 0.89f;
 
         private readonly Pidf roll = new Pidf { MaxRate = RollStickSlew };
@@ -41,7 +41,7 @@ namespace WingCommand
             float schedule = GainSchedule(s, p);
 
             // Roll: bank error → roll-rate command (+ command-rate feedforward) → stick.
-            float rateMax = 0.8f * p.RollRateMaxDps;
+            float rateMax = 0.90f * p.RollRateMaxDps;
             float commandRate = bankPrimed ? Scalar.Wrap180(cmd.BankDeg - previousBankCmd) / dt : 0f;
             previousBankCmd = cmd.BankDeg;
             bankPrimed = true;
@@ -74,14 +74,16 @@ namespace WingCommand
             {
                 airbrake = cmd.AirbrakeAllowed && !cmd.Gcas &&
                            airbrakeTimer.Update(atFloor && energyError < AirbrakeEngageError, AirbrakeEngageSeconds, dt);
-                idleEnergy = s.EnergyRate;
+                idleEnergy = Math.Min(0f, s.EnergyRate);
                 airbrakeOn = 0f;
             }
             else
             {
                 airbrakeOn += dt;
-                bool idleSuffices = airbrakeOn >= AirbrakeMinOnSeconds && cmd.EnergyRate - idleEnergy > AirbrakeReleaseError;
-                if (!cmd.AirbrakeAllowed || cmd.Gcas || idleSuffices)
+                bool tooSlow = p.WingMinimumSpeed(1f) > 0f && s.Eas < p.WingMinimumSpeed(1f);
+                bool idleSuffices = airbrakeOn >= AirbrakeMinOnSeconds
+                    && (cmd.EnergyRate > 0f || cmd.EnergyRate - idleEnergy > AirbrakeReleaseError);
+                if (!cmd.AirbrakeAllowed || cmd.Gcas || tooSlow || idleSuffices)
                 {
                     airbrake = false;
                     airbrakeTimer = default;
@@ -132,8 +134,15 @@ namespace WingCommand
         /// parasitic drag ∝ V², induced ∝ n²/V², split 70/30 at the reference speed.</summary>
         public static float TrimThrottle(in AircraftState s, AirframeProfile p, float nz)
         {
-            float ratio = Math.Max(0.3f, s.Tas / Math.Max(1f, p.RefAirspeed));
-            float trim = p.CruiseThrottle * (0.7f * ratio * ratio + 0.3f * nz * nz / (ratio * ratio));
+            float refSpeed = p.RefAirspeed;
+            float cruise = p.CruiseThrottle;
+            if (p.Class == AirframeClass.FixedWing && p.MaxSpeed > 2f * Math.Max(1f, refSpeed))
+            {
+                refSpeed = Math.Max(refSpeed, 0.55f * p.MilSpeed);
+                cruise = Math.Min(cruise, 0.65f);
+            }
+            float ratio = Math.Max(0.3f, s.Tas / Math.Max(1f, refSpeed));
+            float trim = cruise * (0.7f * ratio * ratio + 0.3f * nz * nz / (ratio * ratio));
             return Scalar.Clamp(trim, ThrottleFloor, 1f);
         }
 

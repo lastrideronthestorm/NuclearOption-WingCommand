@@ -348,5 +348,13 @@ namespace WingCommand.PureTests
                 .Update(Leader(), false, default, m, 1, others, 1, float.NaN, 60f, 8f, Dt);
             Assert.Equal(0f, f.Bias[0].Length, 3);
         }
+
+        [Fact]
+        public void CloseSpacingUsesMinimumEstablishedFloor()
+        {
+            var wing = new FormationWing(FingerFour(), 40f);
+            WingMemberInput[] members = Members(new Vec3(-40f + 18f, 2000f, -40f));
+            Assert.True(Run(wing, Leader(), members, 2.1f).Established[0]);
+        }
     }
 }

@@ -42,6 +42,7 @@ namespace WingCommand
         public static string RotaryDefaultShape = "staggered-trail";
         public WingMetrics Metrics { get; } = new WingMetrics();
         public float MissionTime => missionTime;
+        public float FloorY => floor != null ? floor.Value : float.NaN;
         public double LastFrameAiMs { get; private set; }
         /// <summary>This mission's AI time per frame (plan M8 budget: 0.3 ms for a 4-ship), over frames with members.</summary>
         public double AiMsMean => aiFrames > 0 ? aiMsSum / aiFrames : 0.0;
@@ -190,7 +191,9 @@ namespace WingCommand
             var m = new WingMember(a, Members.Count, WingProfiles.For(a)) { Id = nextMemberId++, Seat = Members.Count };
             Roster.Add(a.persistentID.Id);
             // A requisition's pilot was reserved when it was paid for (spec WMC rebuild §SUPPLY): the card's pilot flies.
-            FlyAs(m, WingPilotRoster.Assign(a, pilot));
+            WingPilot assigned = WingPilotRoster.Assign(a, pilot);
+            FlyAs(m, assigned);
+            if (ground == null) WingLoadoutTemplates.ApplyLivery(a, assigned);
             m.State = new WingFlightState(m);
             if (ground != null) m.Ground = ground(m);
             m.Brain.AfterburnerAllowed = afterburner;
@@ -580,12 +583,15 @@ namespace WingCommand
         /// <summary>The field the next call launches from (the player's pick; null: the nearest friendly one).</summary>
         public Airbase LaunchField { get; private set; }
 
+        /// <summary>Explicitly selects the field that future requisitions launch from (null clears back to nearest).</summary>
+        public void SetLaunchField(Airbase field) => LaunchField = field;
+
         /// <summary>Friendly or unowned fields with a runway usable for takeoff, nearest to <paramref name="from"/> first.</summary>
         public static List<Airbase> FriendlyFields(Aircraft from)
         {
             var fields = new List<Airbase>();
             if (from == null) return fields;
-            foreach (Airbase a in UnityEngine.Object.FindObjectsOfType<Airbase>())
+            foreach (Airbase a in UnityEngine.Object.FindObjectsByType<Airbase>(FindObjectsSortMode.None))
             {
                 if (a == null || a.disabled || a.runways == null) continue;
                 if (a.CurrentHQ != null && a.CurrentHQ != from.NetworkHQ) continue;
@@ -720,6 +726,7 @@ namespace WingCommand
                 WingPlanner p = planners[e];
                 if (!Roster.InUse(e))
                 {
+                    awacsElements[e] = false;
                     if (p != null && (p.Active || p.Lead != null))
                     {
                         p.Reset();
@@ -830,6 +837,7 @@ namespace WingCommand
         public void MergeElement(int e, TransitionReason reason = TransitionReason.Commanded)
         {
             if (e <= 0) return;
+            CleanupAwacsEnding(e, clearMemberOverrides: true);
             // Form through the planner so a running task is logged as cancelled (review P2 I7).
             PlannerOf(e).Apply(WingTask.Form(), Snapshot(e), missionTime, Events, reason);
             Settings.Forget(e);
@@ -843,6 +851,7 @@ namespace WingCommand
         {
             Roster = new ElementRoster();
             Settings.Clear();
+            Array.Clear(awacsElements, 0, awacsElements.Length);
             for (int e = 1; e < ElementRoster.MaxElements; e++)
             {
                 wings[e] = null;
@@ -968,7 +977,7 @@ namespace WingCommand
             Rigidbody rb = u.rb;
             return new AnchorSample
             {
-                Pos = u.GlobalPosition().ToVec3(), Vel = rb != null ? rb.velocity.ToVec3() : Vec3.Zero, Present = true,
+                Pos = u.GlobalPosition().ToVec3(), Vel = rb != null ? rb.linearVelocity.ToVec3() : Vec3.Zero, Present = true,
                 Kind = AnchorKind.Ground, Fwd = u.transform.forward.ToVec3(),
             };
         }
@@ -1100,7 +1109,7 @@ namespace WingCommand
             Pilot p = a.pilots != null && a.pilots.Length > 0 ? a.pilots[0] : null;
             ControlInputs i = a.GetInputs();
             return $"engines {n} thrust {thrust:0} of {max:0} N rpm {rpm:0.00}; body kinematic {(rb != null && rb.isKinematic)} sleeping {(rb != null && rb.IsSleeping())} " +
-                   $"v {(rb != null ? rb.velocity.magnitude : -1f):0.00} m/s mass {(rb != null ? rb.mass : -1f):0}; state {(p != null ? p.GetCurrentState() : "none")}; " +
+                   $"v {(rb != null ? rb.linearVelocity.magnitude : -1f):0.00} m/s mass {(rb != null ? rb.mass : -1f):0}; state {(p != null ? p.GetCurrentState() : "none")}; " +
                    $"inputs {i}";
         }
 

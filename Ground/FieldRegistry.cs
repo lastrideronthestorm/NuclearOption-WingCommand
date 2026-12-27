@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using HarmonyLib;
 
 namespace WingCommand
 {
@@ -19,8 +21,31 @@ namespace WingCommand
             public Aircraft Queued;
         }
 
+        private static readonly AccessTools.FieldRef<Airbase.Runway, Queue<Aircraft>> TakeoffQueueField =
+            CreateFieldRef<Queue<Aircraft>>("takeoffQueue");
+        private static readonly AccessTools.FieldRef<Airbase.Runway, List<Airbase.Runway>> CrossingRunwaysField =
+            CreateFieldRef<List<Airbase.Runway>>("crossingRunways");
+        private static readonly List<Airbase.Runway> visitedRunways = new List<Airbase.Runway>(8);
         private static readonly List<Entry> fields = new List<Entry>();
         private static float sinceRefresh;
+
+        private static AccessTools.FieldRef<Airbase.Runway, T> CreateFieldRef<T>(string name)
+        {
+            try
+            {
+                if (AccessTools.Field(typeof(Airbase.Runway), name) == null)
+                {
+                    Plugin.Logger?.LogWarning($"[Ground] Airbase.Runway.{name} not found; using fallback runway check.");
+                    return null;
+                }
+                return AccessTools.FieldRefAccess<Airbase.Runway, T>(name);
+            }
+            catch (Exception ex)
+            {
+                Plugin.Logger?.LogWarning($"[Ground] Failed to bind Airbase.Runway.{name}: {ex.Message}");
+                return null;
+            }
+        }
 
         /// <summary>The field's traffic, built on first use; null when it has no runway usable for takeoff.</summary>
         public static FieldTraffic For(Airbase airbase)
@@ -73,11 +98,48 @@ namespace WingCommand
             if (e.Queued != null && !e.Queued.disabled) return;
             e.Queued = null;
             Aircraft a = wing?.GroundAircraftOn(e.Traffic);
-            if (a == null || !runway.ClearForTakeoff(a, false)) return;
+            if (a == null || !IsTakeoffQueueClear(runway, a)) return;
+            if (TakeoffQueueField != null)
+            {
+                Queue<Aircraft> queue = TakeoffQueueField(runway);
+                while (queue != null && queue.TryPeek(out Aircraft head) && (head == null || head.disabled))
+                {
+                    int before = queue.Count;
+                    runway.DequeueTakeoff(a);
+                    if (queue.Count >= before) break;
+                }
+                if (queue != null && queue.TryPeek(out Aircraft next))
+                {
+                    if (ReferenceEquals(next, a))
+                    {
+                        runway.SetUsageDirection(e.Traffic.Reverse);
+                        e.Queued = a;
+                        return;
+                    }
+                    if (next != null && !next.disabled) return;
+                }
+            }
             runway.SetUsageDirection(e.Traffic.Reverse);
             runway.QueueTakeoff(a);
             e.Queued = a;
         }
+
+        private static bool IsTakeoffQueueClear(Airbase.Runway runway, Aircraft a)
+        {
+            if (TakeoffQueueField == null) return runway.IsAvailableForTakeoff(a);
+            return RunwayClearance.IsClear(runway, a, RunwayQueueClearFor, CrossingRunwaysOf, visitedRunways);
+        }
+
+        private static bool RunwayQueueClearFor(Airbase.Runway r, Aircraft a)
+        {
+            Queue<Aircraft> q = TakeoffQueueField(r);
+            if (q == null || q.Count == 0 || !q.TryPeek(out Aircraft head)) return true;
+            if (head == null || head.disabled) return true;
+            return ReferenceEquals(head, a);
+        }
+
+        private static IReadOnlyList<Airbase.Runway> CrossingRunwaysOf(Airbase.Runway r) =>
+            CrossingRunwaysField != null ? CrossingRunwaysField(r) : null;
 
         private static void Dequeue(Entry e, Airbase.Runway runway)
         {

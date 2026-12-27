@@ -12,11 +12,14 @@ namespace WingCommand.PureTests
         }
 
         [Fact]
-        public void SelectedWingmenMoveOnARightClick()
+        public void SmartUnarmedRightClickAttacksEnemyOrOpensQuickMenuOnEmptyMap()
         {
-            // Spec §5: with no mode armed and a selection, right-click is MOVE (the 0.9 behaviour).
             Assert.True(MapOrders.Consumes(MapMode.Off, true, false));
-            Assert.Equal(MapClick.Move, MapOrders.Resolve(MapMode.Off, true, MapPointer.Enemy, false));
+            Assert.Equal(MapClick.Attack, MapOrders.Resolve(MapMode.Off, true, MapPointer.Enemy, false));
+            Assert.Equal(MapClick.AddTarget, MapOrders.Resolve(MapMode.Off, true, MapPointer.Enemy, true));
+            Assert.Equal(MapClick.QuickMenu, MapOrders.Resolve(MapMode.Off, true, MapPointer.Empty, false));
+            Assert.Equal(MapClick.QuickMenu, MapOrders.Resolve(MapMode.Off, true, MapPointer.Other, false));
+            Assert.Equal(MapClick.Move, MapOrders.Resolve(MapMode.Off, true, MapPointer.Empty, true));
         }
 
         [Fact]
@@ -65,15 +68,28 @@ namespace WingCommand.PureTests
         }
 
         [Fact]
+        public void AwacsModePlacesAwacsOrbitAndPrompts()
+        {
+            Assert.True(MapOrders.Consumes(MapMode.Awacs, false, false));
+            Assert.Equal(MapClick.Awacs, MapOrders.Resolve(MapMode.Awacs, false, MapPointer.Empty, false));
+            Assert.Equal("AWACS · WING · RIGHT-CLICK THE MAP", MapOrders.Prompt(MapMode.Awacs, "WING"));
+        }
+
+        [Fact]
         public void ARightDragSetsAnAreasRadiusWithinTheGuardsRange()
         {
             // Spec bezel v2 §6: CAP and SWEEP take their centre from the press and their radius from the drag, 2-40 km.
             Assert.True(MapOrders.IsArea(MapMode.Cap));
             Assert.True(MapOrders.IsArea(MapMode.Sweep));
+            Assert.True(MapOrders.IsArea(MapMode.Awacs));
             Assert.False(MapOrders.IsArea(MapMode.Orbit));
             Assert.Equal(12400f, MapOrders.DragRadius(1000f, 2000f, 1000f, 14400f), 1);
             Assert.Equal(AreaGuard.MinRadius, MapOrders.DragRadius(0f, 0f, 300f, 400f));
             Assert.Equal(AreaGuard.MaxRadius, MapOrders.DragRadius(0f, 0f, 60000f, 0f));
+            Assert.Equal(AwacsRules.MinOrbitRadius, MapOrders.DragRadius(MapMode.Awacs, 0f, 0f, 300f, 400f));
+            Assert.Equal(AwacsRules.MaxOrbitRadius, MapOrders.DragRadius(MapMode.Awacs, 0f, 0f, 60000f, 0f));
+            Assert.Equal(10000f, MapOrders.DragRadius(MapMode.Awacs, 0f, 0f, 6000f, 8000f), 1);
+            Assert.Equal(AreaGuard.MaxRadius, MapOrders.DragRadius(MapMode.Cap, 0f, 0f, 60000f, 0f));
         }
 
         [Fact]

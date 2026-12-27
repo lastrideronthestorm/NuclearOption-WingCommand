@@ -120,6 +120,41 @@ namespace WingCommand
 
         public static void OrbitHere(WingScope scope) => Order(p => WingTask.Orbit(Point(p, 0f, 0f)), scope);
 
+        public static void AwacsHere() => AwacsHere(default);
+
+        public static void AwacsHere(WingScope scope)
+        {
+            if (!Ready(out WingService w)) return;
+            Vec3 pos = Vec3.Zero;
+            bool havePos = false;
+            foreach (WingMember m in w.Members)
+            {
+                if (m.Released || !m.Alive || m.OnGround || (object)m.Aircraft == null) continue;
+                if (scope.Kind == ScopeKind.Element && w.ElementOf(m) != scope.Element) continue;
+                if (scope.Kind == ScopeKind.Members && (scope.Members == null || Array.IndexOf(scope.Members, m.Aircraft.persistentID.Id) < 0)) continue;
+                AwacsCapability cap = WingService.AwacsCapabilityOf(m.Aircraft);
+                if (scope.Kind == ScopeKind.Wing ? cap == AwacsCapability.DedicatedAwacs : cap != AwacsCapability.None)
+                {
+                    pos = m.Last.Pos;
+                    havePos = true;
+                    break;
+                }
+            }
+            if (!havePos)
+            {
+                if (w.Player == null)
+                {
+                    WingToast.Show("Not flying");
+                    return;
+                }
+                Waypoint p = Point(w.Player, 0f, 0f);
+                p.Altitude = float.NaN;
+                WingOrders.Run(WingOrder.Tasked(WingTask.AwacsOrbit(p, orbitRadius: WingConfig.DefaultAwacsOrbitRadius), scope));
+                return;
+            }
+            WingOrders.Run(WingOrder.Tasked(WingTask.AwacsOrbit(Waypoint.At(pos.X, pos.Z), orbitRadius: WingConfig.DefaultAwacsOrbitRadius), scope));
+        }
+
         public static void HoldHere() => HoldHere(default);
 
         public static void HoldHere(WingScope scope) =>
@@ -203,7 +238,7 @@ namespace WingCommand
             // The second pair of the shape attacks; the first stays with you (spec M5 §10.2).
             var pair = new List<uint>();
             foreach (WingMember m in w.Members)
-                if (!m.Released && m.Alive && !m.OnGround && m.Recovery == null && m.Settle == null && w.PairOf(m) == 1 &&
+                if (!m.Released && m.Alive && !m.OnGround && m.Recovery == null && m.Settle == null && !w.IsAwacs(m) && w.PairOf(m) == 1 &&
                     (object)m.Aircraft != null) pair.Add(m.Aircraft.persistentID.Id);
             if (pair.Count == 0)
             {
@@ -260,13 +295,14 @@ namespace WingCommand
         /// <summary>The Bogey Dope answer on the radio (false with the reason when nobody can answer).</summary>
         public static bool BogeyDopeCall(WingService w, out string answer)
         {
-            WingMember speaker = null;
-            foreach (WingMember m in w.Members)
-                if (!m.Released && m.Alive && !m.OnGround)
-                {
-                    speaker = m;
-                    break;
-                }
+            WingMember speaker = w.ActiveAwacsSpeaker();
+            if (speaker == null)
+                foreach (WingMember m in w.Members)
+                    if (!m.Released && !m.OnGround && m.Alive)
+                    {
+                        speaker = m;
+                        break;
+                    }
             RadioDirector radio = RadioDirector.Instance;
             if (speaker == null || radio == null)
             {

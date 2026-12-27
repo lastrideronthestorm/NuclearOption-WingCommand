@@ -296,5 +296,55 @@ namespace WingCommand.PureTests
             RejoinOutput o = Hold(new RejoinPlanner(), slot.Ref.Pos, slot, leader, false, 5f);
             Assert.True((o.Ref.Pos - slot.Ref.Pos).Length < 1f, $"{o.Ref.Pos}");
         }
+
+        [Fact]
+        public void GentleAltitudeRippleDoesNotFreezeLateralRejoin()
+        {
+            LeaderEstimate leader = Leader();
+            SlotTarget slot = Slot(leader);
+            float laneY = 2000f - RejoinPlanner.LaneStep;
+            RejoinOutput o = new RejoinPlanner().Step(
+                TestStates.Flying(new Vec3(-1500f, laneY - 18f, -3000f), leader.Vel),
+                slot, leader, 1, Spacing, 255f, true, Dt);
+            Assert.True(o.Ref.Pos.X > -500f, $"lateral froze at {o.Ref.Pos.X:0} m with 18 m altitude ripple");
+        }
+
+        [Fact]
+        public void HighMemberFarAboveLeaderTurnsInWhileDescending()
+        {
+            LeaderEstimate leader = Leader();
+            SlotTarget slot = Slot(leader);
+            RejoinOutput o = new RejoinPlanner().Step(
+                TestStates.Flying(new Vec3(-1500f, 2600f, -3000f), leader.Vel),
+                slot, leader, 1, Spacing, 255f, true, Dt);
+            Assert.Equal(2000f + RejoinPlanner.LaneStep, o.Ref.Pos.Y, 2);
+            Assert.True(o.Ref.Pos.X > -500f, $"high member froze laterally at {o.Ref.Pos.X:0} m");
+        }
+
+        [Fact]
+        public void LowMemberFarBelowLeaderTurnsInWhileClimbing()
+        {
+            LeaderEstimate leader = Leader();
+            SlotTarget slot = Slot(leader);
+            float laneY = 2000f - RejoinPlanner.LaneStep;
+            RejoinOutput o = new RejoinPlanner().Step(
+                TestStates.Flying(new Vec3(-1500f, laneY - 500f, -3000f), leader.Vel),
+                slot, leader, 1, Spacing, 255f, true, Dt);
+            Assert.Equal(laneY, o.Ref.Pos.Y, 2);
+            Assert.True(o.Ref.Pos.X > -500f, $"low member froze laterally at {o.Ref.Pos.X:0} m");
+        }
+
+        [Fact]
+        public void CloseSpacingBlendsWithinMinimumBlendRadius()
+        {
+            const float close = 40f;
+            LeaderEstimate leader = Leader();
+            SlotTarget slot = Slot(leader, -close, close);
+            Vec3 pre = slot.Ref.Pos - Vec3.Forward * close - Vec3.Up * RejoinPlanner.PreSlotLow;
+            RejoinOutput o = new RejoinPlanner().Step(
+                TestStates.Flying(pre - Vec3.Forward * 100f, leader.Vel),
+                slot, leader, 1, close, 255f, true, Dt);
+            Assert.True(o.Sigma > 0.5f, $"expected blend sigma > 0.5 at 100 m behind Close pre-slot, got {o.Sigma:0.00}");
+        }
     }
 }

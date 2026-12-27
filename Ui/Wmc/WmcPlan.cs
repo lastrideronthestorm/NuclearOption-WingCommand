@@ -113,9 +113,17 @@ namespace WingCommand
             {
                 subRoots[i].SetActive(i == k);
                 subTabs[i].SetLatched(i == k);
+                WmcVanillaTheme.ApplyButton(subTabs[i], WmcBtnTone.Tab, i == k);
             }
             AvKit.Popup.CloseAny();
             if (last != null) Refresh(last);
+        }
+
+        public void RefreshSubTabStyles()
+        {
+            if (subTabs == null) return;
+            for (int i = 0; i < subTabs.Length; i++)
+                WmcVanillaTheme.ApplyButton(subTabs[i], WmcBtnTone.Tab, i == sub);
         }
 
         /// <summary>A control of a sub-page shows that sub-page first (automation).</summary>

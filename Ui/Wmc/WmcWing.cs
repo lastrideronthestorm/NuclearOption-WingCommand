@@ -20,11 +20,13 @@ namespace WingCommand
         private static readonly string[] SubLabels = { "ROSTER", "STUDIO", "INSPECT" };
 
         private readonly Dictionary<string, AvButton> ids;
+        private readonly bool embedded;
         private readonly WmcStudio studioPage;
         private readonly WmcInspect inspectPage;
         private readonly GameObject[] subRoots = new GameObject[SubLabels.Length];
         private AvButton[] subTabs;
         private int sub = -1;
+        public System.Action<int> OnSubChanged;
         private RectTransform page, pageRoot, content;
         private Rect body;
         private float width;
@@ -50,9 +52,10 @@ namespace WingCommand
         private string hint, alert;
         private int rowsKey = int.MinValue, alertVersion = int.MinValue;
 
-        public WmcWing(Dictionary<string, AvButton> controls)
+        public WmcWing(Dictionary<string, AvButton> controls, bool embedded = false)
         {
             ids = controls;
+            this.embedded = embedded;
             studioPage = new WmcStudio(controls);
             inspectPage = new WmcInspect(controls);
         }
@@ -75,13 +78,19 @@ namespace WingCommand
         public void Build(RectTransform root, Rect shellBody)
         {
             pageRoot = root;
-            body = WmcUi.Page(root, shellBody, shellBody.height);
+            body = embedded ? new Rect(shellBody.x + AvScreen.SpineInset, shellBody.y,
+                shellBody.width - AvScreen.SpineInset - AvTokens.Space2, shellBody.height)
+                : WmcUi.Page(root, shellBody, shellBody.height);
             width = body.width;
-            subTabs = WmcKit.SubTabs(root, new Rect(body.x, body.y, width, BezelLayout.SubTabs), SubLabels, "sq.sub.", ids, ShowSub);
-            subTabs[SubRoster].WithTooltip("This mission's pilots: the roster, the dossier and SAR.");
-            subTabs[SubStudio].WithTooltip("The saved pilots and the pilot studio: identity, look, radio and bio.");
-            subTabs[SubInspect].WithTooltip("One aircraft in depth: fuel, stores, damage, what it is doing and why.");
-            float off = BezelLayout.SubTabs + BezelLayout.SubGap;
+            float off = 0f;
+            if (!embedded)
+            {
+                subTabs = WmcKit.SubTabs(root, new Rect(body.x, body.y, width, BezelLayout.SubTabs), SubLabels, "sq.sub.", ids, ShowSub);
+                subTabs[SubRoster].WithTooltip("This mission's pilots: the roster, the dossier and SAR.");
+                subTabs[SubStudio].WithTooltip("The saved pilots and the pilot studio: identity, look, radio and bio.");
+                subTabs[SubInspect].WithTooltip("One aircraft in depth: fuel, stores, damage, what it is doing and why.");
+                off = BezelLayout.SubTabs + BezelLayout.SubGap;
+            }
             page = SubRoot(SubRoster, "SquadronRoster");
             studioPage.Build(SubRoot(SubStudio, "SquadronStudio"), body.x, body.y - off, width, body.height - off, root, shellBody.width);
             inspectPage.Build(SubRoot(SubInspect, "SquadronInspect"), new Rect(shellBody.x, shellBody.y - off, shellBody.width, shellBody.height - off));
@@ -122,9 +131,14 @@ namespace WingCommand
             for (int i = 0; i < subRoots.Length; i++)
             {
                 subRoots[i].SetActive(i == k);
-                subTabs[i].SetLatched(i == k);
+                if (subTabs != null)
+                {
+                    subTabs[i].SetLatched(i == k);
+                    WmcVanillaTheme.ApplyButton(subTabs[i], WmcBtnTone.Tab, i == k);
+                }
             }
             AvKit.Popup.CloseAny();
+            OnSubChanged?.Invoke(k);
             if (last != null) Refresh(last);
         }
 

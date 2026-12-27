@@ -149,5 +149,24 @@ namespace WingCommand.PureTests
             Assert.Equal(BehaviourId.StationKeep, mind.Current);
             Assert.Equal(0f, mind.Dwell);
         }
+
+        [Fact]
+        public void CloseSpacingUsesMinimumLostSlotFloor()
+        {
+            var mind = new PilotMind();
+            mind.Force(BehaviourId.StationKeep);
+            MindInput mid = Nominal(sigma: 1f, error: 120f);
+            mid.Spacing = 40f;
+            for (int i = 0; i < (int)Math.Round(3f / Dt); i++)
+                Assert.False(mind.Tick(mid, Dt, out _, out _));
+            Assert.Equal(BehaviourId.StationKeep, mind.Current);
+
+            MindInput far = Nominal(sigma: 0f, error: 250f);
+            far.Spacing = 40f;
+            float at = RunUntilTransition(mind, far, 5f, out TransitionReason reason);
+            Assert.InRange(at, 2f, 2.25f);
+            Assert.Equal(BehaviourId.Rejoin, mind.Current);
+            Assert.Equal(TransitionReason.LostSlot, reason);
+        }
     }
 }

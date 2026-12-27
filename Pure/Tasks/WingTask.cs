@@ -43,6 +43,10 @@ namespace WingCommand
         public FollowOn Then;
         /// <summary>Scouting: the radio reports ground contacts too (spec M7 §2.4); a follow-on orbit keeps it.</summary>
         public bool Scout;
+        /// <summary>Dedicated non-combat AWACS orbit: radar forced on, excluded from combat and wing-wide task orders.</summary>
+        public bool Awacs;
+        /// <summary>Custom orbit radius in metres (0: kinematic default <see cref="TaskLead.OrbitRadius"/>).</summary>
+        public float OrbitRadius;
         /// <summary>CAP and SWEEP (<see cref="AreaGuard"/>): the guarded area's centre and radius (0: guards nothing).</summary>
         public Waypoint Center;
         public float GuardRadius;
@@ -54,6 +58,14 @@ namespace WingCommand
             new WingTask { Kind = TaskKind.Patrol, Points = points, Loop = loop };
         public static WingTask Orbit(Waypoint at, float seconds = 0f) =>
             new WingTask { Kind = TaskKind.Orbit, Points = new[] { at }, Seconds = seconds };
+        public static WingTask AwacsOrbit(Waypoint at, float seconds = 0f, float orbitRadius = 0f) =>
+            new WingTask
+            {
+                Kind = TaskKind.Orbit, Points = new[] { at }, Seconds = seconds, Awacs = true,
+                OrbitRadius = orbitRadius > 0f ? AwacsRules.ClampOrbitRadius(orbitRadius) : 0f,
+            };
+
+        public float EffectiveOrbitRadius(float speed) => OrbitRadius > 0f ? OrbitRadius : TaskLead.OrbitRadius(speed);
         /// <summary>CAP: orbit <paramref name="at"/> and fight hostile aircraft entering <paramref name="radius"/> of it.</summary>
         public static WingTask Cap(Waypoint at, float radius) =>
             new WingTask { Kind = TaskKind.Orbit, Points = new[] { at }, Center = at, GuardRadius = AreaGuard.Clamp(radius) };

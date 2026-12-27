@@ -3,7 +3,7 @@ using System;
 namespace WingCommand
 {
     /// <summary>What a member is doing, as a snapshot carries it (spec M6 §8).</summary>
-    internal enum MemberDuty : byte { Formation, Engaged, Recovering, Defending, Grounded, Settled }
+    internal enum MemberDuty : byte { Formation, Engaged, Recovering, Defending, Grounded, Settled, Awacs }
 
     [Flags]
     internal enum SnapshotFlags : byte { None = 0, FallingBehind = 1, Bingo = 2, Joker = 4, Winchester = 8, Damaged = 16 }

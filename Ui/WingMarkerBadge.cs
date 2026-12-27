@@ -11,6 +11,10 @@ namespace WingCommand
         private const string RingObjectName = "WingCommand_MembershipRing";
         private const string SelectionObjectName = "WingCommand_SelectionBadge";
         private const string StatusObjectName = "WingCommand_StatusLabel";
+        private const string StatusBgObjectName = "WingCommand_StatusBg";
+
+        private static Material badgeMaterial;
+        private static Material badgeSourceMaterial;
 
         public static void Apply(Image host, WingMapPresentation presentation, Color color, string status = null)
         {
@@ -25,6 +29,8 @@ namespace WingCommand
                 if (selection != null) selection.gameObject.SetActive(false);
                 Transform oldStatus = host.transform.Find(StatusObjectName);
                 if (oldStatus != null) oldStatus.gameObject.SetActive(false);
+                Transform oldBg = host.transform.Find(StatusBgObjectName);
+                if (oldBg != null) oldBg.gameObject.SetActive(false);
                 return;
             }
 
@@ -68,10 +74,22 @@ namespace WingCommand
         {
             Transform child = host.transform.Find(StatusObjectName);
             TMP_Text label = child != null ? child.GetComponent<TMP_Text>() : null;
+            Transform bgChild = host.transform.Find(StatusBgObjectName);
+            Image bg = bgChild != null ? bgChild.GetComponent<Image>() : null;
             if (string.IsNullOrEmpty(text))
             {
                 if (label != null) label.gameObject.SetActive(false);
+                if (bg != null) bg.gameObject.SetActive(false);
                 return;
+            }
+
+            if (bg == null)
+            {
+                var bgGo = new GameObject(StatusBgObjectName, typeof(RectTransform), typeof(Image));
+                bg = bgGo.GetComponent<Image>();
+                bg.rectTransform.SetParent(host.rectTransform, worldPositionStays: false);
+                bg.color = new Color(0.03f, 0.06f, 0.05f, 0.78f);
+                bg.raycastTarget = false;
             }
 
             if (label == null)
@@ -79,18 +97,65 @@ namespace WingCommand
                 var go = new GameObject(StatusObjectName, typeof(RectTransform), typeof(TextMeshProUGUI));
                 label = go.GetComponent<TMP_Text>();
                 label.rectTransform.SetParent(host.rectTransform, worldPositionStays: false);
-                label.fontSize = 11f;
+                label.fontSize = 13f;
                 label.fontStyle = FontStyles.Bold;
                 label.alignment = TextAlignmentOptions.Center;
+                label.textWrappingMode = TextWrappingModes.NoWrap;
+                label.overflowMode = TextOverflowModes.Overflow;
                 label.raycastTarget = false;
             }
 
+            bg.gameObject.SetActive(true);
             label.gameObject.SetActive(true);
+            int bgIndex = bg.transform.GetSiblingIndex();
+            int labelIndex = label.transform.GetSiblingIndex();
+            int desiredBgIndex = bgIndex < labelIndex ? labelIndex - 1 : labelIndex;
+            if (bgIndex != desiredBgIndex) bg.transform.SetSiblingIndex(desiredBgIndex);
+            if (WingUi.Font != null && label.font != WingUi.Font) label.font = WingUi.Font;
+            Material shared = EnsureBadgeMaterial(label);
+            if (shared != null && label.fontSharedMaterial != shared) label.fontSharedMaterial = shared;
+            AlignToScreen(bg.rectTransform, canvas, camera);
+            bg.rectTransform.sizeDelta = new Vector2(Mathf.Max(22f, text.Length * 8.5f + 8f), 16f);
+            bg.rectTransform.position = bg.rectTransform.TransformPoint(
+                new Vector3(0f, geometry.StatusOffsetPixels, 0f));
             AlignToScreen(label.rectTransform, canvas, camera);
-            label.rectTransform.anchoredPosition = new Vector2(0f, geometry.OuterRadiusPixels + 5f);
-            label.rectTransform.sizeDelta = new Vector2(120f, 18f);
-            if (label.color != color) label.color = color;
+            if (Mathf.Abs(label.fontSize - 13f) > 0.01f) label.fontSize = 13f;
+            label.rectTransform.sizeDelta = new Vector2(120f, 20f);
+            label.rectTransform.position = label.rectTransform.TransformPoint(
+                new Vector3(0f, geometry.StatusOffsetPixels, 0f));
+            Color textColor = new Color(
+                Mathf.Lerp(color.r, 1f, 0.18f),
+                Mathf.Lerp(color.g, 1f, 0.18f),
+                Mathf.Lerp(color.b, 1f, 0.18f),
+                1f);
+            if (label.color != textColor) label.color = textColor;
             if (!ReferenceEquals(label.text, text)) label.text = text;
+        }
+
+        private static Material EnsureBadgeMaterial(TMP_Text label)
+        {
+            Material baseMat = label.font != null ? label.font.material : label.fontSharedMaterial;
+            if (baseMat == null) return null;
+            if (badgeMaterial != null && badgeSourceMaterial == baseMat) return badgeMaterial;
+
+            if (badgeMaterial != null) Object.Destroy(badgeMaterial);
+            badgeSourceMaterial = baseMat;
+            badgeMaterial = new Material(baseMat)
+            {
+                name = "WingCommand_MapBadgeMat",
+                hideFlags = HideFlags.HideAndDontSave,
+            };
+            badgeMaterial.DisableKeyword("OUTLINE_ON");
+            if (badgeMaterial.HasProperty("_OutlineWidth")) badgeMaterial.SetFloat("_OutlineWidth", 0f);
+            if (badgeMaterial.HasProperty("_FaceDilate")) badgeMaterial.SetFloat("_FaceDilate", 0.06f);
+            badgeMaterial.EnableKeyword("UNDERLAY_ON");
+            if (badgeMaterial.HasProperty("_UnderlayColor"))
+                badgeMaterial.SetColor("_UnderlayColor", new Color(0f, 0f, 0f, 0.90f));
+            if (badgeMaterial.HasProperty("_UnderlaySoftness")) badgeMaterial.SetFloat("_UnderlaySoftness", 0.12f);
+            if (badgeMaterial.HasProperty("_UnderlayDilate")) badgeMaterial.SetFloat("_UnderlayDilate", 0.10f);
+            if (badgeMaterial.HasProperty("_UnderlayOffsetX")) badgeMaterial.SetFloat("_UnderlayOffsetX", 0f);
+            if (badgeMaterial.HasProperty("_UnderlayOffsetY")) badgeMaterial.SetFloat("_UnderlayOffsetY", -0.22f);
+            return badgeMaterial;
         }
 
         private static Vector2 ScreenPoint(RectTransform transform, Vector2 point, Camera camera) =>

@@ -7,114 +7,371 @@ using UnityEngine.UI;
 
 namespace WingCommand
 {
-    /// <summary>TACTICAL's controls (spec bezel v2 §5 TACTICAL): the cue row (the armed order and what to click, with HERE and
-    /// CANCEL; otherwise the top alert), the 4×4 order grid in labelled rows with a category rail each, whose point and target orders latch and arm the
-    /// map, and REACT: the five maneuvers.</summary>
+    /// <summary>COMMAND's streamlined deck (3-tab redesign): target/cue bar, 6 core command buttons (2×3), 3 utility buttons +
+    /// <c>MORE ▾</c> popover (specialist &amp; rotary orders only when applicable, plus RTB/RDR/EJ with 2-press confirmation), and a
+    /// compact 1-row quick <c>FORM</c> / <c>SPACE</c> cycler.</summary>
     internal sealed partial class WmcTactical
     {
-        private const float KeyWidth = 64f;
+        private static readonly WmcBtnTone[] CoreTones =
+        {
+            WmcBtnTone.Primary, WmcBtnTone.Danger, WmcBtnTone.Default,
+            WmcBtnTone.Default, WmcBtnTone.Caution, WmcBtnTone.Quiet,
+        };
 
-        private RectTransform cueRoot, gridRoot;
+        private static readonly string[] CoreIconKeys =
+        {
+            "rejoin", "attack", "move", "orbit", "engage", "rtb",
+        };
+
+        private static readonly string[] SpacingShort = { "CLOSE 40m", "STD 80m", "OPEN 160m", "SPRD 350m" };
+
+        private RectTransform cueRoot, deckRoot;
         private Image bannerRail;
-        private TMP_Text bannerText;
+        private TMP_Text bannerText, bannerHint;
         private AvButton bannerHit, here, cancel;
-        private readonly AvButton[] grid = new AvButton[OrderGrid.Rows * OrderGrid.Columns];
-        private readonly AvButton[] react = new AvButton[5];
-        private readonly GridCell[] shownCells = new GridCell[OrderGrid.Rows * OrderGrid.Columns];
-        private readonly string[] shownTips = new string[OrderGrid.Rows * OrderGrid.Columns];
-        private readonly bool[] shownEnabled = new bool[OrderGrid.Rows * OrderGrid.Columns];
+
+        private readonly AvButton[] coreBtns = new AvButton[6];
+        private readonly Image[] coreIcons = new Image[6];
+        private readonly bool[] coreEnabled = new bool[6];
+        private readonly bool[] coreLatched = new bool[6];
+        private readonly string[] coreTips = new string[6];
+
+        private readonly AvButton[] utilBtns = new AvButton[3];
+        private readonly bool[] utilEnabled = new bool[3];
+        private readonly bool[] utilLatched = new bool[3];
+        private readonly string[] utilTips = new string[3];
+        private AvButton moreBtn;
+        private AvKit.Popup morePopup;
+        private readonly List<AvKit.PopupEntry> moreEntries = new List<AvKit.PopupEntry>(12);
+        private readonly List<GridCell> moreCells = new List<GridCell>(12);
+        private readonly ConfirmGate rtbGate = new ConfirmGate();
+        private readonly ConfirmGate ejGate = new ConfirmGate();
+
+        private AvButton formPrev, formNext, spacePrev, spaceNext;
+        private TMP_Text formVal, spaceVal;
+        private readonly List<FormationDefinition> shapeScratch = new List<FormationDefinition>(24);
+        private int quickBarKey = int.MinValue;
+
         private int bannerKey = int.MinValue;
         private uint bannerAlertId;
-        private string reactWhy;
-        private bool helosShown, gridBuilt, reactOn = true;
 
-        // ---------------------------------------------------------------- the cue row
+        // ---------------------------------------------------------------- cue / target bar
 
         private void BuildCue()
         {
             cueRoot = Container(page, "TacticalCue", new Rect(x, listTop, width, BezelLayout.Cue));
             float h = BezelLayout.Cue;
             bannerHit = WmcUi.Card(cueRoot, new Rect(0f, 0f, width, h), BannerClick, out _, out bannerRail);
-            bannerText = WmcKit.Text(cueRoot, new Rect(10f, -2f, width - 150f, h - 4f), "row-name");
-            here = AvStyled.Button(cueRoot, new Rect(width - 128f, -2f, 58f, h - 4f), "HERE", "btn", Here);
+            bannerText = WmcKit.Text(cueRoot, new Rect(10f, -2f, width - 110f, h - 4f), "row-name");
+            bannerText.fontSize = 10.5f;
+            bannerHint = WmcKit.Text(cueRoot, new Rect(width - 96f, -2f, 88f, h - 4f), "row-sub", TextAlignmentOptions.MidlineRight);
+            bannerHint.text = "R-CLICK MAP";
+            bannerHint.fontSize = 9.5f;
+            bannerHint.color = WmcVanillaTheme.TextMuted;
+
+            here = AvStyled.Button(cueRoot, new Rect(width - 122f, -2f, 56f, h - 4f), "HERE", "btn", Here);
+            WmcVanillaTheme.ApplyButton(here, WmcBtnTone.Primary);
             here.WithTooltip("Orbit or hold where the scope is now.");
             ids["tac.orders.here"] = here;
-            cancel = AvStyled.Button(cueRoot, new Rect(width - 66f, -2f, 64f, h - 4f), "CANCEL", "btn", () => last?.Map.Disarm());
+
+            cancel = AvStyled.Button(cueRoot, new Rect(width - 62f, -2f, 58f, h - 4f), "ESC", "btn", () => last?.Map.Disarm());
+            WmcVanillaTheme.ApplyButton(cancel, WmcBtnTone.Caution);
             cancel.WithTooltip("Disarm the map order (Esc does too).");
             ids["tac.orders.cancel"] = cancel;
         }
 
-        // ---------------------------------------------------------------- the grid and REACT
+        // ---------------------------------------------------------------- streamlined deck
 
-        private void BuildGrid()
+        private void BuildDeck()
         {
-            gridRoot = Container(page, "TacticalGrid", new Rect(x, listTop, width, BezelLayout.GridBlock));
-            RectTransform s = gridRoot;
-            float cw = (width - KeyWidth - WmcUi.Gap * (OrderGrid.Columns - 1)) / OrderGrid.Columns, h = BezelLayout.GridCell;
-            for (int r = 0; r < OrderGrid.Rows; r++)
-            {
-                float y = -r * BezelLayout.GridPitch;
-                AvStyled.Rail(s, new Rect(0f, y, 3f, h), OrderGrid.RowRail(r));
-                AvStyled.Label(s, new Rect(7f, y, KeyWidth - 7f, h), OrderGrid.RowLabels[r], "metric-key");
-                for (int col = 0; col < OrderGrid.Columns; col++)
-                {
-                    int k = r * OrderGrid.Columns + col;
-                    grid[k] = AvStyled.Button(s, new Rect(KeyWidth + col * (cw + WmcUi.Gap), y, cw, h), "", "btn",
-                        () => PressCell(k), AvButtonStyle.Toggle);
-                }
-            }
-            SetGrid(false);
-            float ry = -OrderGrid.Rows * BezelLayout.GridPitch;
-            AvStyled.Rail(s, new Rect(0f, ry, 3f, h), OrderGrid.ReactRail);
-            AvStyled.Label(s, new Rect(7f, ry, KeyWidth - 7f, h), OrderGrid.ReactLabel, "metric-key");
-            float rw = (width - KeyWidth - WmcUi.Gap * (react.Length - 1)) / react.Length;
-            for (int i = 0; i < react.Length; i++)
+            deckRoot = Container(page, "TacticalDeck", new Rect(x, listTop, width, BezelLayout.CmdDeckH));
+            RectTransform s = deckRoot;
+            const float gap = 4f;
+
+            // 6 core command buttons (2 × 3)
+            float cw = (width - gap * 2f) / 3f;
+            for (int i = 0; i < OrderGrid.Core.Length; i++)
             {
                 int k = i;
-                GridCell cell = OrderGrid.React[i];
-                react[i] = AvStyled.Button(s, new Rect(KeyWidth + i * (rw + WmcUi.Gap), ry, rw, h), cell.Label, "btn", () => PressReact(k));
-                react[i].WithTooltip(cell.Tip);
-                ids[cell.Id] = react[i];
+                int row = i / 3, col = i % 3;
+                GridCell cell = OrderGrid.Core[i];
+                float y = -row * (BezelLayout.CmdCoreRowH + gap);
+                coreBtns[i] = AvStyled.Button(s, new Rect(col * (cw + gap), y, cw, BezelLayout.CmdCoreRowH), cell.Label, "btn",
+                    () => ExecuteCell(cell), AvButtonStyle.Toggle);
+                coreBtns[i].WithTooltip(cell.Tip);
+                WmcVanillaTheme.ApplyButton(coreBtns[i], CoreTones[k], latched: false);
+                var iconGo = new GameObject("Icon", typeof(RectTransform), typeof(Image));
+                var iconRt = (RectTransform)iconGo.transform;
+                iconRt.SetParent(coreBtns[i].transform, false);
+                iconRt.anchorMin = iconRt.anchorMax = iconRt.pivot = new Vector2(0f, 0.5f);
+                iconRt.anchoredPosition = new Vector2(10f, 0f);
+                iconRt.sizeDelta = new Vector2(13f, 13f);
+                Image iconImg = iconGo.GetComponent<Image>();
+                iconImg.sprite = IconFactory.Get(CoreIconKeys[i]);
+                iconImg.preserveAspect = true;
+                iconImg.raycastTarget = false;
+                iconImg.color = CoreIconColor(CoreTones[k], enabled: true, latched: false);
+                coreIcons[i] = iconImg;
+                TMP_Text btnLabel = coreBtns[i].GetComponentInChildren<TMP_Text>();
+                if (btnLabel != null) btnLabel.margin = new Vector4(24f, 0f, 6f, 0f);
+                coreEnabled[i] = true;
+                ids[cell.Id] = coreBtns[i];
+            }
+
+            // 3 utility buttons + MORE ▾ popover
+            float uy = -(2f * (BezelLayout.CmdCoreRowH + gap));
+            float uw = (width - gap * 3f) / 4f;
+            for (int i = 0; i < OrderGrid.Utility.Length; i++)
+            {
+                GridCell cell = OrderGrid.Utility[i];
+                utilBtns[i] = AvStyled.Button(s, new Rect(i * (uw + gap), uy, uw, BezelLayout.CmdUtilRowH), cell.Label, "btn",
+                    () => ExecuteCell(cell), AvButtonStyle.Toggle);
+                utilBtns[i].WithTooltip(cell.Tip);
+                WmcVanillaTheme.ApplyButton(utilBtns[i], WmcBtnTone.Quiet, latched: false);
+                utilEnabled[i] = true;
+                ids[cell.Id] = utilBtns[i];
+            }
+            moreBtn = AvStyled.Button(s, new Rect(3f * (uw + gap), uy, uw, BezelLayout.CmdUtilRowH), "MORE ›", "btn", OpenMore);
+            moreBtn.WithTooltip("Specialist orders: AWACS, RTB, SPLASH, SWEEP/SCOUT, HOLD, ECM, RADAR, EJECT, and helo tasks.");
+            WmcVanillaTheme.ApplyButton(moreBtn, WmcBtnTone.Quiet);
+            ids["tac.orders.more"] = moreBtn;
+
+            // Compact 1-row Formation / Spacing quick cycler
+            float fy = uy - BezelLayout.CmdUtilRowH - 8f;
+            BuildQuickBar(s, fy);
+
+            // Popover parented to page root (never clipped)
+            morePopup = new AvKit.Popup(page, width + AvScreen.SpineInset + AvTokens.Space2);
+        }
+
+        private void BuildQuickBar(RectTransform s, float y)
+        {
+            float h = BezelLayout.CmdFormBarH;
+            Image barBg = AvKit.Panel(s, new Rect(0f, y, width, h), WmcVanillaTheme.SurfaceInert);
+            barBg.raycastTarget = false;
+            AvKit.Outline(s, new Rect(0f, y, width, h), WmcVanillaTheme.Hairline);
+
+            // FORM ‹ FNGR R ›
+            AvStyled.Label(s, new Rect(8f, y, 42f, h), "FORM", "metric-key");
+            formPrev = AvStyled.Button(s, new Rect(50f, y - 3f, 24f, h - 6f), "‹", "btn", () => StepShape(-1), AvButtonStyle.Quiet);
+            formPrev.WithTooltip("Previous formation shape in the current family.");
+            WmcVanillaTheme.ApplyButton(formPrev, WmcBtnTone.Quiet);
+            ids["tac.form.prev"] = formPrev;
+
+            formVal = WmcKit.Text(s, new Rect(76f, y, 134f, h), "row-name", TextAlignmentOptions.Center);
+            formVal.fontSize = 11f;
+
+            formNext = AvStyled.Button(s, new Rect(212f, y - 3f, 24f, h - 6f), "›", "btn", () => StepShape(1), AvButtonStyle.Quiet);
+            formNext.WithTooltip("Next formation shape in the current family.");
+            WmcVanillaTheme.ApplyButton(formNext, WmcBtnTone.Quiet);
+            ids["tac.form.next"] = formNext;
+
+            // Divider
+            AvKit.Rule(s, new Rect(244f, y - 5f, 1f, h - 10f), WmcVanillaTheme.Hairline);
+
+            // SPACE ‹ STD 80m ›
+            AvStyled.Label(s, new Rect(252f, y, 46f, h), "SPACE", "metric-key");
+            spacePrev = AvStyled.Button(s, new Rect(298f, y - 3f, 24f, h - 6f), "‹", "btn", () => StepSpacing(-1), AvButtonStyle.Quiet);
+            spacePrev.WithTooltip("Tighter wing spacing preset.");
+            WmcVanillaTheme.ApplyButton(spacePrev, WmcBtnTone.Quiet);
+            ids["tac.space.prev"] = spacePrev;
+
+            spaceVal = WmcKit.Text(s, new Rect(324f, y, 102f, h), "row-name", TextAlignmentOptions.Center);
+            spaceVal.fontSize = 11f;
+
+            spaceNext = AvStyled.Button(s, new Rect(428f, y - 3f, 24f, h - 6f), "›", "btn", () => StepSpacing(1), AvButtonStyle.Quiet);
+            spaceNext.WithTooltip("Wider wing spacing preset.");
+            WmcVanillaTheme.ApplyButton(spaceNext, WmcBtnTone.Quiet);
+            ids["tac.space.next"] = spaceNext;
+        }
+
+        private void StepShape(int dir)
+        {
+            if (last == null) return;
+            WmcUi.Order(last, () =>
+            {
+                if (dir > 0 && last.Scope.Kind == ScopeKind.Wing)
+                {
+                    WingCommands.NextShape();
+                    return;
+                }
+                FormationSelection sel = last.Wing?.Selection;
+                if (sel == null) return;
+                sel.Suitable(shapeScratch);
+                string family = sel.Current.Family;
+                int count = 0;
+                for (int i = 0; i < shapeScratch.Count; i++)
+                    if (shapeScratch[i].Family == family) count++;
+                if (count <= 0) return;
+                var inFamily = new List<FormationDefinition>(count);
+                for (int i = 0; i < shapeScratch.Count; i++)
+                    if (shapeScratch[i].Family == family) inFamily.Add(shapeScratch[i]);
+                int idx = inFamily.IndexOf(sel.Current);
+                if (idx < 0) idx = 0;
+                FormationDefinition target = inFamily[(idx + dir + count) % count];
+                WingOrders.Run(new WingOrder { Kind = OrderKind.SetShape, Text = target.Id, Scope = last.Scope });
+            });
+        }
+
+        private void StepSpacing(int dir)
+        {
+            if (last == null) return;
+            WmcUi.Order(last, () =>
+            {
+                FormationSelection sel = last.Wing?.Selection;
+                if (sel == null) return;
+                int next = ((int)sel.Spacing + dir + 4) % 4;
+                WingCommands.SetSpacing((SpacingPreset)next);
+            });
+        }
+
+        private void OpenMore()
+        {
+            if (last == null) return;
+            bool helos = HelosInScope(last);
+            GridCell[] baseMore = OrderGrid.More(helos);
+            moreEntries.Clear();
+            moreCells.Clear();
+
+            // Check scope radar/jam/AWACS state for dynamic labels
+            bool jamming = JammingInScope(last);
+            bool allJammersAwacs = AllJammersAwacsInScope(last);
+            ScopeRadarState(last, out bool hasRadar, out bool radarOn);
+            ScopeAwacsState(last, out bool canAwacs, out bool awacsActive, out string awacsDetail);
+            string scopeKey = string.IsNullOrEmpty(last.ScopeLabel) ? "WING" : last.ScopeLabel;
+            bool rtbArmed = rtbGate.IsArmed(scopeKey, Time.unscaledTime);
+            bool ejArmed = ejGate.IsArmed(scopeKey, Time.unscaledTime);
+
+            // AWACS station entry + orbit size cycler at the top of MORE ›
+            float curAwacsR = WingConfig.DefaultAwacsOrbitRadius;
+            moreCells.Add(OrderGrid.Awacs);
+            moreEntries.Add(new AvKit.PopupEntry(
+                !canAwacs ? "AWACS · N/A" : awacsActive ? "AWACS · ON STATION" : "AWACS STATION",
+                !canAwacs ? awacsDetail : awacsActive ? "reposition" : "arm map",
+                selected: last.Map.Mode == MapMode.Awacs || awacsActive,
+                enabled: last.CanOrder && canAwacs));
+
+            int awacsSizeIdx = moreEntries.Count;
+            moreCells.Add(default);
+            moreEntries.Add(new AvKit.PopupEntry(
+                "AWACS ORBIT · " + AwacsRules.OrbitShortLabel(curAwacsR),
+                "2/5/10/18",
+                selected: false,
+                enabled: last.CanOrder && (canAwacs || awacsActive)));
+
+            for (int i = 0; i < baseMore.Length; i++)
+            {
+                GridCell cell = baseMore[i];
+                bool enabled = OrderGrid.Why(cell, last.CanOrder, last.Count, last.Scope.Kind != ScopeKind.Wing) == null;
+                string label = cell.Label;
+                string detail = cell.Map != MapMode.Off ? "arm map" : "";
+                bool selected = cell.Map != MapMode.Off && last.Map.Mode == cell.Map;
+                if (cell.Order == GridOrder.Rtb)
+                {
+                    label = rtbArmed ? "RTB? (CONFIRM)" : "RTB (Reserve)";
+                    detail = rtbArmed ? "click again" : "send home";
+                }
+                else if (cell.Order == GridOrder.Ecm)
+                {
+                    label = jamming ? "ECM JAM · ON" : "ECM JAM";
+                    detail = jamming ? "stop" : allJammersAwacs ? "continuous" : "60s jam";
+                    selected = jamming;
+                }
+                moreCells.Add(cell);
+                moreEntries.Add(new AvKit.PopupEntry(label, detail, selected, enabled));
+            }
+
+            // Live Radar toggle + 2-press Eject appended to popover
+            int radarIdx = moreEntries.Count;
+            moreEntries.Add(new AvKit.PopupEntry(
+                hasRadar ? (radarOn ? "RADAR · ON" : "RADAR · EMCON") : "RADAR · N/A",
+                hasRadar ? (radarOn ? "go silent" : "turn on") : "no radar",
+                selected: hasRadar && radarOn,
+                enabled: last.CanOrder && hasRadar));
+
+            int ejectIdx = moreEntries.Count;
+            moreEntries.Add(new AvKit.PopupEntry(
+                ejArmed ? "EJECT? (CONFIRM)" : "EJECT PILOT",
+                ejArmed ? "aircraft lost!" : "bail out",
+                selected: ejArmed,
+                enabled: last.CanOrder && last.Count > 0));
+
+            Rect area = WmcKit.PopupArea(page, body, (RectTransform)moreBtn.transform, moreEntries.Count, scroll: null, width: 230f);
+            area.x = body.x + width - 230f;
+            morePopup.Show(area, moreEntries, idx =>
+            {
+                if (idx == awacsSizeIdx) CycleAwacsOrbitSize();
+                else if (idx == radarIdx) ToggleScopeRadar(radarOn);
+                else if (idx == ejectIdx) AskScopeEject(scopeKey);
+                else if (idx >= 0 && idx < moreCells.Count)
+                {
+                    GridCell chosen = moreCells[idx];
+                    if (chosen.Order == GridOrder.Rtb) AskScopeRtb(scopeKey);
+                    else ExecuteCell(chosen);
+                }
+            });
+            Transform popupTransform = page.Find("AvPopup");
+            if (popupTransform != null)
+            {
+                WmcKit.FitAll(popupTransform as RectTransform);
+                WmcVanillaTheme.SkinPopup(popupTransform.gameObject);
             }
         }
 
-        /// <summary>The grid's cells for jets or, with helicopters in scope, the helo swap (spec: SWEEP → SCOUT, SUPPORT → TAKE
-        /// OFF · RESCUE · LAND · CARGO). An id always names the button showing it.</summary>
-        private void SetGrid(bool helos)
-        {
-            if (gridBuilt && helos == helosShown) return;
-            gridBuilt = true;
-            helosShown = helos;
-            for (int r = 0; r < OrderGrid.Rows; r++)
-                for (int col = 0; col < OrderGrid.Columns; col++)
-                {
-                    int k = r * OrderGrid.Columns + col;
-                    GridCell cell = OrderGrid.At(r, col, helos);
-                    if (shownCells[k].Id == cell.Id) continue;
-                    if (shownCells[k].Id != null && ids.TryGetValue(shownCells[k].Id, out AvButton old) && old == grid[k]) ids.Remove(shownCells[k].Id);
-                    shownCells[k] = cell;
-                    shownTips[k] = null;
-                    grid[k].SetText(cell.Label);
-                    ids[cell.Id] = grid[k];
-                }
-        }
-
-        private void PressCell(int k)
+        private void AskScopeRtb(string key)
         {
             if (last == null) return;
-            GridCell cell = shownCells[k];
-            if (!cell.Built) return;
+            WmcUi.Order(last, () =>
+            {
+                if (!rtbGate.Press(key, Time.unscaledTime))
+                {
+                    WingToast.Show("Send " + key + " home? Open MORE and click RTB again");
+                    return;
+                }
+                WingCommands.Rtb(last.Scope);
+            });
+        }
+
+        private void AskScopeEject(string key)
+        {
+            if (last == null) return;
+            WmcUi.Order(last, () =>
+            {
+                if (!ejGate.Press(key, Time.unscaledTime))
+                {
+                    WingToast.Show("Eject " + key + "? Aircraft will be lost. Open MORE and click EJECT again");
+                    return;
+                }
+                WingOrders.Run(new WingOrder { Kind = OrderKind.Eject, Scope = last.Scope, Flag = true });
+            });
+        }
+
+        private void ToggleScopeRadar(bool currentlyOn)
+        {
+            if (last == null) return;
+            WmcUi.Order(last, () => WingOrders.Run(new WingOrder
+            {
+                Kind = OrderKind.SetOverride,
+                Number = (int)DoctrineAxis.Radar,
+                Text = currentlyOn ? "Off" : "On",
+                Scope = last.Scope,
+            }));
+        }
+
+        private void ExecuteCell(in GridCell cell)
+        {
+            if (last == null || !cell.Built) return;
             if (cell.Map != MapMode.Off)
             {
-                // The latched order again disarms it (the cue's CANCEL does too).
                 if (last.Map.Mode == cell.Map) last.Map.Disarm();
                 else last.Map.Arm(last, cell.Map);
                 return;
             }
+            GridOrder order = cell.Order;
             WmcUi.Order(last, () =>
             {
                 WingScope scoped = last.Scope;
-                switch (cell.Order)
+                switch (order)
                 {
                     case GridOrder.Splash: WingCommands.Splash(scoped); break;
                     case GridOrder.Engage: WingCommands.Engage(scoped); break;
@@ -131,11 +388,6 @@ namespace WingCommand
             });
         }
 
-        /// <summary>A maneuver is a one-shot order: flown through the pipeline, then back to the slot.</summary>
-        private void PressReact(int i) =>
-            WmcUi.Order(last, () => WingOrders.Run(new WingOrder { Kind = OrderKind.Maneuver, Number = OrderGrid.React[i].Number, Scope = last.Scope }));
-
-        /// <summary>The selected wingmen orbit the point they are over now, as their own element.</summary>
         private void Detach()
         {
             if (last.Scope.Kind == ScopeKind.Wing)
@@ -149,23 +401,59 @@ namespace WingCommand
             WingOrders.Run(WingOrder.Tasked(WingTask.Orbit(at), last.Scope));
         }
 
-        /// <summary>HERE: the armed ORBIT or HOLD, at the scope's own position rather than a clicked point.</summary>
         private void Here()
         {
             if (last == null) return;
             MapMode mode = last.Map.Mode;
-            if (mode != MapMode.Orbit && mode != MapMode.Hold) return;
+            if (mode != MapMode.Orbit && mode != MapMode.Hold && mode != MapMode.Awacs) return;
             WmcUi.Order(last, () =>
             {
-                if (!Centroid(out Vec3 c, out Vec3 v)) return;
+                Vec3 c, v;
+                bool ok = mode == MapMode.Awacs ? AwacsCentroid(out c, out v) || Centroid(out c, out v) : Centroid(out c, out v);
+                if (!ok) return;
                 Waypoint at = Waypoint.At(c.X, c.Z);
-                at.Altitude = c.Y;
-                WingTask task = mode == MapMode.Hold ? WingTask.Hold(at, Vec3.HeadingDeg(v)) : WingTask.Orbit(at);
+                at.Altitude = mode == MapMode.Awacs ? float.NaN : c.Y;
+                WingTask task = mode == MapMode.Hold ? WingTask.Hold(at, Vec3.HeadingDeg(v))
+                    : mode == MapMode.Awacs ? WingTask.AwacsOrbit(at, orbitRadius: WingConfig.DefaultAwacsOrbitRadius)
+                    : WingTask.Orbit(at);
                 if (WingOrders.Run(WingOrder.Tasked(task, last.Scope)).Accepted) last.Map.Disarm();
             });
         }
 
-        /// <summary>The scope's members' mean position and velocity (host).</summary>
+        private void CycleAwacsOrbitSize()
+        {
+            if (Plugin.Settings == null) return;
+            float next = AwacsRules.CycleOrbitPreset(WingConfig.DefaultAwacsOrbitRadius);
+            Plugin.Settings.AwacsOrbitRadius.Value = next;
+            Plugin.Instance?.Config.Save();
+            last?.Wing?.SetAwacsOrbitRadius(next);
+            WingToast.Show("AWACS orbit size: " + AwacsRules.OrbitLabel(next));
+        }
+
+        private bool AwacsCentroid(out Vec3 pos, out Vec3 vel)
+        {
+            pos = vel = Vec3.Zero;
+            if (last?.Wing == null) return false;
+            int n = 0;
+            bool wingScope = last.Scope.Kind == ScopeKind.Wing;
+            foreach (WingMember m in last.Wing.Members)
+            {
+                if (m.Released || !m.Alive || (object)m.Aircraft == null) continue;
+                uint id = m.Aircraft.persistentID.Id;
+                int i = WingRows.IndexOf(last.Rows, last.Count, id);
+                if (i < 0 || !InScope(last, last.Rows[i])) continue;
+                AwacsCapability cap = WingService.AwacsCapabilityOf(m.Aircraft);
+                if (wingScope ? cap != AwacsCapability.DedicatedAwacs : cap == AwacsCapability.None) continue;
+                pos += m.Last.Pos;
+                vel += m.Last.Vel;
+                n++;
+            }
+            if (n == 0) return false;
+            pos *= 1f / n;
+            vel *= 1f / n;
+            return true;
+        }
+
         private bool Centroid(out Vec3 pos, out Vec3 vel)
         {
             pos = vel = Vec3.Zero;
@@ -190,54 +478,85 @@ namespace WingCommand
         private void BannerClick()
         {
             if (last == null || last.Map.Mode != MapMode.Off || bannerAlertId == 0u) return;
-            FocusAircraft(bannerAlertId);
-        }
-
-        private void FocusAircraft(uint id)
-        {
-            WmcMap.Center(WmcContext.UnitOf(id));
-            last.Selection.SelectOnly(id);
+            WmcMap.Center(WmcContext.UnitOf(bannerAlertId));
+            last.Selection.SelectOnly(bannerAlertId);
             last.Rescope();
         }
 
-        private void RefreshOrders(WmcContext c)
+        private void RefreshDeck(WmcContext c)
         {
             RefreshBanner(c);
-            SetGrid(HelosInScope(c));
             bool scoped = c.Scope.Kind != ScopeKind.Wing;
-            for (int k = 0; k < grid.Length; k++)
+
+            for (int i = 0; i < OrderGrid.Core.Length; i++)
             {
-                GridCell cell = shownCells[k];
+                GridCell cell = OrderGrid.Core[i];
                 string why = OrderGrid.Why(cell, c.CanOrder, c.Count, scoped);
                 bool on = why == null;
+                bool latched = cell.Map != MapMode.Off && c.Map.Mode == cell.Map;
                 string tip = why ?? cell.Tip;
-                if (on != shownEnabled[k] || !ReferenceEquals(tip, shownTips[k]))
+                bool stateChanged = false;
+                if (on != coreEnabled[i] || !ReferenceEquals(tip, coreTips[i]))
                 {
-                    shownEnabled[k] = on;
-                    shownTips[k] = tip;
-                    grid[k].SetEnabled(on);
-                    grid[k].WithTooltip(tip);
+                    if (on != coreEnabled[i]) stateChanged = true;
+                    coreEnabled[i] = on;
+                    coreTips[i] = tip;
+                    coreBtns[i].SetEnabled(on);
+                    coreBtns[i].WithTooltip(tip);
                 }
-                grid[k].SetLatched(cell.Map != MapMode.Off ? c.Map.Mode == cell.Map : cell.Order == GridOrder.Ecm && JammingInScope(c));
+                if (latched != coreLatched[i])
+                {
+                    stateChanged = true;
+                    coreLatched[i] = latched;
+                    coreBtns[i].SetLatched(latched);
+                    WmcVanillaTheme.ApplyButton(coreBtns[i], CoreTones[i], latched);
+                }
+                if (stateChanged && coreIcons[i] != null)
+                    coreIcons[i].color = CoreIconColor(CoreTones[i], on, latched);
             }
-            RefreshReact(c);
+
+            for (int i = 0; i < OrderGrid.Utility.Length; i++)
+            {
+                GridCell cell = OrderGrid.Utility[i];
+                string why = OrderGrid.Why(cell, c.CanOrder, c.Count, scoped);
+                bool on = why == null;
+                bool latched = cell.Map != MapMode.Off && c.Map.Mode == cell.Map;
+                string tip = why ?? cell.Tip;
+                if (on != utilEnabled[i] || !ReferenceEquals(tip, utilTips[i]))
+                {
+                    utilEnabled[i] = on;
+                    utilTips[i] = tip;
+                    utilBtns[i].SetEnabled(on);
+                    utilBtns[i].WithTooltip(tip);
+                }
+                if (latched != utilLatched[i])
+                {
+                    utilLatched[i] = latched;
+                    utilBtns[i].SetLatched(latched);
+                    WmcVanillaTheme.ApplyButton(utilBtns[i], WmcBtnTone.Quiet, latched);
+                }
+            }
+
+            RefreshQuickBar(c);
         }
 
-        private void RefreshReact(WmcContext c)
+        private void RefreshQuickBar(WmcContext c)
         {
-            bool flying = false;
-            for (int i = 0; i < c.Count && !flying; i++)
-                flying = c.InScope(c.Rows[i]) && (MemberDuty)c.Rows[i].Duty == MemberDuty.Formation;
-            bool on = c.CanOrder && flying;
-            string why = !c.CanOrder ? "Orders are host only for now" : "Nobody in scope is flying in formation";
-            if (on == reactOn && (on || ReferenceEquals(why, reactWhy))) return;
-            reactOn = on;
-            reactWhy = why;
-            for (int i = 0; i < react.Length; i++)
-            {
-                react[i].SetEnabled(on);
-                react[i].WithTooltip(on ? OrderGrid.React[i].Tip : why);
-            }
+            FormationSelection sel = c.Wing != null && !c.Client ? c.Wing.Selection : null;
+            int spacing = sel != null ? (int)sel.Spacing : -1;
+            string shapeId = sel?.Current?.Id;
+            string shapeName = sel?.Current?.Name;
+            int key = (spacing + 2) * 100003 + (shapeId?.GetHashCode() ?? 0) + (c.CanOrder ? 1 : 0);
+            if (key == quickBarKey) return;
+            quickBarKey = key;
+
+            WmcKit.Set(formVal, sel != null ? WmcWords.Shape(shapeId, shapeName) : WmcText.Unknown);
+            WmcKit.Set(spaceVal, spacing >= 0 && spacing < SpacingShort.Length ? SpacingShort[spacing] : WmcText.Unknown);
+            bool can = c.CanOrder && sel != null;
+            formPrev.SetEnabled(can);
+            formNext.SetEnabled(can);
+            spacePrev.SetEnabled(can);
+            spaceNext.SetEnabled(can);
         }
 
         private void RefreshBanner(WmcContext c)
@@ -246,9 +565,10 @@ namespace WingCommand
             bool armed = mode != MapMode.Off;
             uint alertId = !armed && alertCount > 0 ? alerts[0].Id : 0u;
             int key = armed ? 1000 + (int)mode : alertId != 0u ? 2000 + (int)alerts[0].Kind * 97 + (int)(alertId % 997u)
-                : 3000 + (c.ScopeLabel?.GetHashCode() ?? 0) % 997;
-            here.gameObject.SetActive(armed && (mode == MapMode.Orbit || mode == MapMode.Hold));
+                : 3000 + (c.ScopeLabel?.GetHashCode() ?? 0) % 997 + WmcScopeRow.Count(c) * 13;
+            here.gameObject.SetActive(armed && (mode == MapMode.Orbit || mode == MapMode.Hold || mode == MapMode.Awacs));
             cancel.gameObject.SetActive(armed);
+            bannerHint.gameObject.SetActive(!armed && alertId == 0u);
             if (key == bannerKey) return;
             bannerKey = key;
             bannerAlertId = alertId;
@@ -264,13 +584,40 @@ namespace WingCommand
             }
             else
             {
-                bannerText.text = "Orders go to " + c.ScopeLabel + ".";
-                WmcUi.SetRail(bannerRail, "info");
+                bannerText.text = "ORDERS → " + WmcWords.ScopeText(c.ScopeLabel, WmcScopeRow.Count(c));
+                WmcUi.SetRail(bannerRail, "ready");
             }
             bannerHit.SetEnabled(!armed && alertId != 0u);
         }
 
-        /// <summary>A member in scope jams now (ECM stays lit while one does); no allocation.</summary>
+        private static Color CoreIconColor(WmcBtnTone tone, bool enabled, bool latched)
+        {
+            if (!enabled) return WmcVanillaTheme.TextMuted;
+            if (latched) return Color.white;
+            switch (tone)
+            {
+                case WmcBtnTone.Danger: return Color.Lerp(WmcVanillaTheme.Alert, Color.white, 0.35f);
+                case WmcBtnTone.Caution: return Color.Lerp(WmcVanillaTheme.Warning, Color.white, 0.35f);
+                case WmcBtnTone.Quiet: return WmcVanillaTheme.TextDim;
+                default: return WmcVanillaTheme.TextPrimary;
+            }
+        }
+
+        private static bool AllJammersAwacsInScope(WmcContext c)
+        {
+            if (c.Wing == null || c.Client) return false;
+            int jammers = 0;
+            foreach (WingMember m in c.Wing.Members)
+            {
+                if (m.Released || !m.Alive || m.OnGround || (object)m.Aircraft == null) continue;
+                int i = WingRows.IndexOf(c.Rows, c.Count, m.Aircraft.persistentID.Id);
+                if (i < 0 || !InScope(c, c.Rows[i]) || !m.Jammer.HasJammer(m.Aircraft)) continue;
+                jammers++;
+                if (!c.Wing.IsAwacs(m)) return false;
+            }
+            return jammers > 0;
+        }
+
         private static bool JammingInScope(WmcContext c)
         {
             if (c.Wing == null || c.Client) return false;
@@ -283,7 +630,74 @@ namespace WingCommand
             return false;
         }
 
-        /// <summary>Any scoped member a helicopter or tiltwing (host; a client's rows carry no airframe class).</summary>
+        private static void ScopeRadarState(WmcContext c, out bool anyRadar, out bool anyOn)
+        {
+            anyRadar = false;
+            anyOn = false;
+            if (c.Wing == null || c.Client) return;
+            foreach (WingMember m in c.Wing.Members)
+            {
+                if (m.Released || (object)m.Aircraft == null) continue;
+                int i = WingRows.IndexOf(c.Rows, c.Count, m.Aircraft.persistentID.Id);
+                if (i < 0 || !InScope(c, c.Rows[i])) continue;
+                if (m.Aircraft.radar is Radar)
+                {
+                    anyRadar = true;
+                    if (c.Wing.DoctrineFor(m).Radar == RadarPolicy.On) anyOn = true;
+                }
+            }
+        }
+
+        internal static bool ScopeAwacsState(WmcContext c, out bool canAssign, out bool active, out string detail)
+        {
+            canAssign = false;
+            active = false;
+            detail = "no radar";
+            if (c == null || c.Wing == null || c.Client) return false;
+
+            int inScope = 0;
+            int activeCount = 0;
+            int dedicatedCount = 0;
+            int dedicatedActiveCount = 0;
+            bool anyDedicated = false;
+            bool anyDirectional = false;
+            foreach (WingMember m in c.Wing.Members)
+            {
+                if (m.Released || !m.Alive || (object)m.Aircraft == null) continue;
+                int i = WingRows.IndexOf(c.Rows, c.Count, m.Aircraft.persistentID.Id);
+                if (i < 0 || !InScope(c, c.Rows[i])) continue;
+                inScope++;
+                bool isAwacs = c.Wing.IsAwacs(m);
+                if (isAwacs) activeCount++;
+                AwacsCapability cap = WingService.AwacsCapabilityOf(m.Aircraft);
+                if (cap == AwacsCapability.DedicatedAwacs)
+                {
+                    anyDedicated = true;
+                    dedicatedCount++;
+                    if (isAwacs) dedicatedActiveCount++;
+                }
+                else if (cap == AwacsCapability.DirectionalRadar) anyDirectional = true;
+            }
+            if (inScope == 0)
+            {
+                detail = "no wingmen";
+                return false;
+            }
+            if (c.Scope.Kind == ScopeKind.Wing)
+            {
+                canAssign = anyDedicated;
+                if (!canAssign) detail = anyDirectional ? "need radome" : "no radar";
+                active = dedicatedCount > 0 && dedicatedActiveCount == dedicatedCount;
+            }
+            else
+            {
+                canAssign = anyDedicated || anyDirectional;
+                if (!canAssign) detail = "no radar";
+                active = activeCount > 0 && activeCount == inScope;
+            }
+            return canAssign;
+        }
+
         private static bool HelosInScope(WmcContext c)
         {
             if (c.Wing == null || c.Client) return false;

@@ -14,11 +14,11 @@ namespace WingCommand
         {
             public GameObject Root;
             public Image Fill, Rail;
-            public AvButton Toggle;
+            public AvButton Toggle, Pick;
             public TMP_Text Name, Status;
             public Airbase Field;
             public string StatusShown;
-            public bool On, Picked, Client, Set;
+            public bool On, Picked, Client, Usable, Set;
         }
 
         private readonly BaseView[] baseViews = new BaseView[BezelLayout.BaseRows];
@@ -55,6 +55,8 @@ namespace WingCommand
             v.Fill = AvStyled.Box(rt, new Rect(0f, 0f, r.width, r.height), "row");
             if (v.Fill != null) v.Fill.raycastTarget = false;
             v.Rail = AvStyled.Rail(rt, new Rect(0f, 0f, 3f, r.height), "inert");
+            v.Pick = AvKit.HitButton(rt, new Rect(52f, 0f, r.width - 52f, r.height), () => PickBase(i));
+            ids["sup.base" + i + ".pick"] = v.Pick;
             v.Toggle = AvStyled.Button(rt, new Rect(6f, -2f, 44f, 24f), "ON", "btn", () => ToggleBase(i), AvButtonStyle.Toggle);
             ids["sup.base" + i] = v.Toggle;
             v.Name = WmcKit.Text(rt, new Rect(56f, 0f, 312f, r.height), "row-name");
@@ -75,7 +77,7 @@ namespace WingCommand
                 modeKey = client ? 1 : 0;
                 nearest.SetEnabled(!client);
                 anyField.SetEnabled(!client);
-                nearest.WithTooltip(client ? ClientWhy : "Launch from the field picked on the radial when it is ON, else the nearest ON field.");
+                nearest.WithTooltip(client ? ClientWhy : "Launch from the selected base when it is ON, else the nearest ON field.");
                 anyField.WithTooltip(client ? ClientWhy : "Launch from the nearest ON field with a hangar ready for this airframe, else as NEAREST.");
             }
             int per = baseViews.Length, on = 0;
@@ -106,6 +108,7 @@ namespace WingCommand
                 }
                 if (!v.Root.activeSelf) v.Root.SetActive(true);
                 bool isOn = WingRequisition.IsOn(f), picked = ReferenceEquals(f, field);
+                bool usable = selected == null || !(WingRequisition.IsJet(selected) && f.AttachedAirbase);
                 string status = selected == null ? (isOn ? "ON" : "OFF") : WingRequisition.Status(f, selected);
                 bool named = ReferenceEquals(f, v.Field);
                 if (!named)
@@ -113,20 +116,28 @@ namespace WingCommand
                     v.Field = f;
                     WmcKit.Set(v.Name, BaseName.Short(WingRequisition.NameOf(f), 40));
                 }
-                if (v.Set && named && isOn == v.On && picked == v.Picked && ReferenceEquals(status, v.StatusShown) && client == v.Client) continue;
+                if (v.Set && named && isOn == v.On && picked == v.Picked && usable == v.Usable && ReferenceEquals(status, v.StatusShown) && client == v.Client) continue;
                 v.Set = true;
                 v.On = isOn;
                 v.Picked = picked;
+                v.Usable = usable;
                 v.StatusShown = status;
                 v.Client = client;
                 v.Toggle.SetText(isOn ? "ON" : "OFF");
                 v.Toggle.SetLatched(isOn);
                 v.Toggle.SetEnabled(!client);
                 v.Toggle.WithTooltip(client ? ClientWhy : isOn ? "Turn this field OFF: requisitions will not launch from it." : "Turn this field ON.");
+                v.Pick.SetEnabled(!client && usable);
+                v.Pick.WithTooltip(client ? ClientWhy : !usable ? "Jets cannot launch from carriers." : picked ? "Selected launch base." : isOn ? "Click to launch from this base." : "Click to turn ON and launch from this base.");
                 WmcKit.Set(v.Status, status);
                 v.Status.color = status == "READY" ? WmcUi.LevelColor("ok") : status == "NO JETS" || status == "OFF" ? WmcUi.LevelColor("warn") : AvTheme.Dim;
                 WmcUi.SetRail(v.Rail, picked ? "live" : isOn ? "info" : "inert");
-                if (v.Fill != null) v.Fill.color = WmcUi.RowColor(picked ? "selected" : "rest");
+                if (v.Fill != null)
+                {
+                    Color rest = WmcUi.RowColor(picked ? "selected" : "rest");
+                    Color hover = !client && usable ? WmcUi.RowColor(picked ? "selected" : "hover") : rest;
+                    v.Pick.SetRowHighlight(v.Fill, rest, hover);
+                }
             }
         }
 
@@ -142,6 +153,17 @@ namespace WingCommand
             Airbase f = baseViews[i].Field;
             if (client || f == null) return;
             WingRequisition.SetOn(f, !WingRequisition.IsOn(f));
+            WmcPanel.Instance?.Refresh();
+        }
+
+        private void PickBase(int i)
+        {
+            Airbase f = baseViews[i].Field;
+            if (client || f == null) return;
+            if (selected != null && WingRequisition.IsJet(selected) && f.AttachedAirbase) return;
+            WingRequisition.SetOn(f, true);
+            WingService.Instance?.SetLaunchField(f);
+            WingRequisition.Mode = LaunchMode.Nearest;
             WmcPanel.Instance?.Refresh();
         }
 

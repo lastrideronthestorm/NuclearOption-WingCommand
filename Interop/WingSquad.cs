@@ -249,7 +249,7 @@ namespace WingCommand.Interop
             Aircraft template = definition?.unitPrefab?.GetComponent<Aircraft>();
             if (template == null) return Array.Empty<Aircraft>();
             Loadout loadout = InterceptLoadout(definition);
-            if (loadout?.weapons == null || loadout.weapons.Count == 0)
+            if (loadout?.mounts == null || loadout.mounts.Count == 0)
                 return Array.Empty<Aircraft>();
 
             var map = NetworkSceneSingleton<LevelInfo>.i?.LoadedMapSettings;
@@ -284,7 +284,7 @@ namespace WingCommand.Interop
                     position.y = Mathf.Max(position.y, Datum.LocalSeaY + 1200f);
                     Aircraft aircraft = spawner.SpawnAircraft(
                         player: null, prefab: definition.unitPrefab,
-                        loadout: new Loadout { weapons = new List<WeaponMount>(loadout.weapons) },
+                        loadout: loadout.Clone(),
                         fuelLevel: 1f, livery: default,
                         globalPosition: position.ToGlobalPosition(),
                         rotation: Quaternion.LookRotation(forward, Vector3.up),
@@ -393,7 +393,7 @@ namespace WingCommand.Interop
 
         private static void ObserveSurvivor(PilotDismounted native)
         {
-            if (native == null || !native.IsServer || native.pilotNumber != 0 ||
+            if (native == null || !native.IsServer || !native.pilotNumber.IsPrimary ||
                 !survivors.TryGetValue(native.parentUnit, out Survivor record) || record.Outcome >= 2) return;
             record.Native = native;
             if (native.animationState == PilotDismounted.PilotState.dead) record.Outcome = 3;
@@ -421,7 +421,7 @@ namespace WingCommand.Interop
         {
             [HarmonyPostfix] private static void Postfix(PilotDismounted __instance, Unit capturingUnit)
             {
-                if (__instance == null || !__instance.IsServer || __instance.pilotNumber != 0 || capturingUnit == null ||
+                if (__instance == null || !__instance.IsServer || !__instance.pilotNumber.IsPrimary || capturingUnit == null ||
                     !survivors.TryGetValue(__instance.parentUnit, out Survivor record) || record.Outcome == 3) return;
                 record.Native = __instance;
                 record.Outcome = __instance.NetworkHQ != null && capturingUnit.NetworkHQ == __instance.NetworkHQ ? 2 : 4;
@@ -446,19 +446,21 @@ namespace WingCommand.Interop
                 return false;
             WeaponStation best = null;
             float opportunity = 0f;
+            bool waitingForAlliedAttacks = false;
             for (int i = 0; i < Math.Min(stations.Count, 64); i++)
             {
                 WeaponStation station = stations[i];
                 if (station == null || station.Cargo || station.Ammo <= 0 || station.WeaponInfo == null ||
                     station.WeaponInfo.nuclear ||
                     (station.WeaponInfo.energy && (aircraft.GetPowerSupply()?.GetCharge() ?? 0f) < 0.6f)) continue;
-                float value = CombatAI.AnalyzeTarget(station, aircraft, tracking, 0f, -1f, 100f).opportunity;
+                float value = CombatAI.AnalyzeTarget(station, aircraft, tracking, out bool waiting, 0f, -1f, 100f).opportunity;
                 if (value <= opportunity) continue;
                 opportunity = value;
+                waitingForAlliedAttacks = waiting;
                 best = station;
             }
             if (best == null) return false;
-            result = new CombatAI.TargetSearchResults(target, best, opportunity, result.outOfAmmo);
+            result = new CombatAI.TargetSearchResults(target, best, opportunity, result.outOfAmmo, waitingForAlliedAttacks);
             return true;
         }
 

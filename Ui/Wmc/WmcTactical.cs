@@ -5,10 +5,9 @@ using UnityEngine;
 
 namespace WingCommand
 {
-    /// <summary>TACTICAL (spec bezel v2 §5 TACTICAL), the 0.9 main page rebuilt dense: who orders go to (the scope row), the flight
-    /// list with inline RTB · RDR · EJ · INSPECT, the cue row, the order grid and REACT — every one at a fixed place, the list
-    /// reserving its tallest so a wingman joining, leaving or splitting moves nothing under the cursor (critic §14.1). DOCTRINE moved to
-    /// BEHAVIOUR › OPTIONS and the situation scroll went on 2026-09-28 (the user's cut).</summary>
+    /// <summary>COMMAND (3-tab redesign): slim integrated scope pills, compact Fuel/Ammo wingman cards (single [›] inspect
+    /// button per row), clear target banner, 6 core command buttons, 3 utility buttons + MORE ▾ popover, and a 1-row quick
+    /// FORM / SPACE cycler.</summary>
     internal sealed partial class WmcTactical : IWmcPage
     {
         private readonly Dictionary<string, AvButton> ids;
@@ -27,8 +26,8 @@ namespace WingCommand
         }
 
         public string Hint => last != null && last.Count == 0 && !last.Client
-            ? "No wingmen yet: requisition them on SUPPLY, or call them from the radial menu."
-            : "Click wingmen to choose who orders go to; an element's header takes it whole.";
+            ? "No wingmen yet: requisition them on WING › SUPPLY, or press the command wheel."
+            : "Click card to select (Shift multi-select). R-click map for quick orders, or arm a command.";
 
         public string Alert => alertText;
 
@@ -38,11 +37,11 @@ namespace WingCommand
             body = WmcUi.Page(page, shellBody, shellBody.height);
             x = body.x;
             width = body.width;
-            scope.Build(page, x, body.y, width, "COMMAND");
-            listTop = body.y - BezelLayout.ScopeRow - BezelLayout.ScopeGap;
+            scope.Build(page, x, body.y, width, "SCOPE");
+            listTop = body.y - BezelLayout.ScopeRow - 6f;
             BuildList();
             BuildCue();
-            BuildGrid();
+            BuildDeck();
             PlaceBlocks();
         }
 
@@ -55,26 +54,26 @@ namespace WingCommand
             return rt;
         }
 
-        /// <summary>The cue and the grid under the list's reserve; again only when the reserve (the wing's size setting) changed.</summary>
         private void PlaceBlocks()
         {
             int max = Reserve;
             if (placed && max == reservedFor) return;
             placed = true;
             reservedFor = max;
-            float y = listTop - BezelLayout.ListReserve(max) - BezelLayout.ListGap;
+            float y = listTop - BezelLayout.CompactListReserve(max) - 6f;
             AvKit.Place(cueRoot, new Rect(x, y, width, BezelLayout.Cue));
-            y -= BezelLayout.Cue + BezelLayout.CueGap;
-            AvKit.Place(gridRoot, new Rect(x, y, width, BezelLayout.GridBlock));
+            y -= BezelLayout.Cue + 6f;
+            AvKit.Place(deckRoot, new Rect(x, y, width, BezelLayout.CmdDeckH));
         }
 
-        /// <summary>The seats the list reserves: the wing's size setting, or more when the wing flies more (a client of a bigger wing,
-        /// the setting lowered mid-mission).</summary>
         private int Reserve => Mathf.Max(WingService.MaxMembers, last != null ? last.Count : 0);
 
         private static bool InScope(WmcContext c, in SnapshotMember m) => c.InScope(m);
 
         private void PickElement(int e) => scope.PickElement(e);
+
+        /// <summary>Public entry for the floating map HUD cue's [HERE] button.</summary>
+        public void ExecuteHere() => Here();
 
         public void Shown(WmcContext c)
         {
@@ -86,9 +85,8 @@ namespace WingCommand
             PlaceBlocks();
             scope.Refresh(c);
             RefreshList(c);
-            // The alerts first: the cue row reads this refresh's.
             RefreshAlerts(c);
-            RefreshOrders(c);
+            RefreshDeck(c);
         }
     }
 }

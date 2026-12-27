@@ -41,6 +41,12 @@ namespace WingCommand
         /// <summary>An accepted order was placed at a point (the overlay pings it).</summary>
         public event Action<GlobalPosition> Placed;
 
+        /// <summary>Unarmed right-click on empty map with wingmen selected: opens the cursor quick-order pill.</summary>
+        public event Action<WmcContext, GlobalPosition, Vector2> QuickMenuRequested;
+
+        /// <summary>Closes any open cursor quick-order pill (disarm or new right-press).</summary>
+        public event Action QuickMenuDismissed;
+
         public WmcMapInput() => active = this;
 
         public string Prompt(string scope) => Tool != PlanTool.Off ? PlanWords.ToolCue(Tool, ToolLane) : MapOrders.Prompt(Mode, scope);
@@ -74,6 +80,7 @@ namespace WingCommand
             gesture.Clear();
             pressed = false;
             targets.Clear();
+            QuickMenuDismissed?.Invoke();
             Publish();
             return true;
         }
@@ -120,6 +127,7 @@ namespace WingCommand
             gesture.Clear();
             pressed = false;
             targets.Clear();
+            QuickMenuDismissed?.Invoke();
             Publish();
         }
 
@@ -184,6 +192,7 @@ namespace WingCommand
             DynamicMap map = SceneSingleton<DynamicMap>.i;
             if (Input.GetMouseButtonDown(1))
             {
+                QuickMenuDismissed?.Invoke();
                 pressed = true;
                 gesture.NotePointerDown(mouse.x, mouse.y);
                 pressOnMap = WmcMapPointer.TryGet(map, out pressAt, out _, out _);
@@ -197,7 +206,9 @@ namespace WingCommand
                 Dragging = true;
                 DragX = pressAt.x;
                 DragZ = pressAt.z;
-                DragRadius = MapOrders.DragRadius(pressAt.x, pressAt.z, now.x, now.z);
+                DragRadius = Tool != PlanTool.Off
+                    ? MapOrders.DragRadius(pressAt.x, pressAt.z, now.x, now.z)
+                    : MapOrders.DragRadius(Mode, pressAt.x, pressAt.z, now.x, now.z);
             }
             if (!pressed || !Input.GetMouseButtonUp(1)) return;
             pressed = false;
@@ -226,6 +237,11 @@ namespace WingCommand
                 : DynamicMap.GetFactionMode(unit.NetworkHQ, false) == FactionMode.Enemy ? MapPointer.Enemy : MapPointer.Other;
             MapClick click = MapOrders.Resolve(Mode, selected > 0, pointer, shift);
             if (click == MapClick.None) return;
+            if (click == MapClick.QuickMenu)
+            {
+                QuickMenuRequested?.Invoke(c, point, Input.mousePosition);
+                return;
+            }
             if (click == MapClick.NeedEnemy)
             {
                 WingToast.Show("Right-click an enemy on the map");
@@ -263,6 +279,10 @@ namespace WingCommand
                     return WingOrder.Tasked(WingTask.Move(at), c.Scope);
                 case MapClick.Cap: return WingOrder.Tasked(WingTask.Cap(at, radius > 0f ? radius : AreaGuard.CapRadius), c.Scope);
                 case MapClick.Sweep: return WingOrder.Tasked(WingTask.Sweep(at, radius > 0f ? radius : AreaGuard.SweepRadius), c.Scope);
+                case MapClick.Awacs:
+                    at.Altitude = float.NaN;
+                    float r = radius > 0f ? AwacsRules.ClampOrbitRadius(radius) : WingConfig.DefaultAwacsOrbitRadius;
+                    return WingOrder.Tasked(WingTask.AwacsOrbit(at, orbitRadius: r), c.Scope);
                 case MapClick.Attack:
                 case MapClick.AddTarget:
                 {
@@ -306,7 +326,7 @@ namespace WingCommand
             }
             Aircraft player = w.Player;
             if (player == null) return Vec3.Zero;
-            speed = player.rb != null ? player.rb.velocity.magnitude : 0f;
+            speed = player.rb != null ? player.rb.linearVelocity.magnitude : 0f;
             return player.GlobalPosition().ToVec3();
         }
 

@@ -89,10 +89,12 @@ namespace WingCommand.PureTests
         }
 
         [Fact]
-        public void HereExistsForOrbitAndHoldOnly()
+        public void HereExistsForOrbitHoldAndAwacs()
         {
             Assert.True(OrderGrid.HasHere(GridOrder.Orbit));
             Assert.True(OrderGrid.HasHere(GridOrder.Hold));
+            Assert.True(OrderGrid.HasHere(GridOrder.Awacs));
+            Assert.Equal(MapMode.Awacs, OrderGrid.Awacs.Map);
             Assert.False(OrderGrid.HasHere(GridOrder.Move));
             Assert.False(OrderGrid.HasHere(GridOrder.Attack));
         }
@@ -112,6 +114,19 @@ namespace WingCommand.PureTests
             Assert.Equal(new[] { "danger", "info", "warn", "live" },
                 new[] { OrderGrid.RowRail(0), OrderGrid.RowRail(1), OrderGrid.RowRail(2), OrderGrid.RowRail(3) });
             Assert.Equal("armed", OrderGrid.ReactRail);
+        }
+
+        [Fact]
+        public void TheCommandDeckHasSixCoreThreeUtilityAndContextFilteredMore()
+        {
+            Assert.Equal(new[] { "FORM UP", "ATTACK", "MOVE", "CAP", "ENGAGE", "REFIT" },
+                System.Array.ConvertAll(OrderGrid.Core, c => c.Label));
+            Assert.Equal(new[] { "ORBIT", "DISENGAGE", "DETACH" },
+                System.Array.ConvertAll(OrderGrid.Utility, c => c.Label));
+            Assert.Equal(new[] { "RTB", "SPLASH", "SWEEP", "HOLD", "ECM" },
+                System.Array.ConvertAll(OrderGrid.More(helos: false), c => c.Label));
+            Assert.Equal(new[] { "RTB", "SPLASH", "SCOUT", "HOLD", "ECM", "LAND", "CARGO", "TAKE OFF", "RESCUE" },
+                System.Array.ConvertAll(OrderGrid.More(helos: true), c => c.Label));
         }
 
         [Fact]

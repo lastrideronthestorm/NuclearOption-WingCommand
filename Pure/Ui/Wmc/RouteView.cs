@@ -13,15 +13,20 @@ namespace WingCommand
         public float Km, Eta;
         public ArrivalAction Action;
         public bool Closing;
+        public bool Active;
         /// <summary>A plan step's anchor ("B2 CAP · AFTER B1") in place of the number, distance and time; and its line drawn wide
         /// (the selected step).</summary>
         public string Text;
         public bool Wide;
+        public bool NoChevron;
     }
 
     internal struct RouteRing
     {
         public float X, Z, Radius;
+        public bool Guard;
+        public bool Awacs;
+        public string Label;
     }
 
     /// <summary>What the map draws for a task and for the route draft (spec WMC program §5): the legs still to fly from the
@@ -34,17 +39,18 @@ namespace WingCommand
             if (task == null || task.Points == null || task.Points.Length == 0) return;
             Waypoint[] p = task.Points;
             // CAP and SWEEP: the guarded area is drawn with the task.
-            if (task.GuardRadius > 0f) rings.Add(new RouteRing { X = task.Center.X, Z = task.Center.Z, Radius = task.GuardRadius });
+            if (task.GuardRadius > 0f) rings.Add(new RouteRing { X = task.Center.X, Z = task.Center.Z, Radius = task.GuardRadius, Guard = true });
             switch (task.Kind)
             {
                 case TaskKind.Move:
                 case TaskKind.Route:
                 {
                     float km = 0f, x = lead.X, z = lead.Z;
-                    for (int i = Math.Max(0, leg); i < p.Length; i++)
+                    int first = Math.Max(0, leg);
+                    for (int i = first; i < p.Length; i++)
                     {
                         km += Distance(x, z, p[i].X, p[i].Z) / 1000f;
-                        legs.Add(new RouteLeg { FromX = x, FromZ = z, ToX = p[i].X, ToZ = p[i].Z, Number = i + 1, Km = km, Eta = Eta(km, speed), Action = p[i].Action });
+                        legs.Add(new RouteLeg { FromX = x, FromZ = z, ToX = p[i].X, ToZ = p[i].Z, Number = i + 1, Km = km, Eta = Eta(km, speed), Action = p[i].Action, Active = i == first });
                         if (p[i].Action == ArrivalAction.Orbit) rings.Add(new RouteRing { X = p[i].X, Z = p[i].Z, Radius = TaskLead.OrbitRadius(speed) });
                         x = p[i].X;
                         z = p[i].Z;
@@ -55,7 +61,7 @@ namespace WingCommand
                 {
                     int next = Math.Min(Math.Max(0, leg), p.Length - 1);
                     float km = Distance(lead.X, lead.Z, p[next].X, p[next].Z) / 1000f;
-                    legs.Add(new RouteLeg { FromX = lead.X, FromZ = lead.Z, ToX = p[next].X, ToZ = p[next].Z, Number = next + 1, Km = km, Eta = Eta(km, speed) });
+                    legs.Add(new RouteLeg { FromX = lead.X, FromZ = lead.Z, ToX = p[next].X, ToZ = p[next].Z, Number = next + 1, Km = km, Eta = Eta(km, speed), Active = true });
                     // The circuit leg into the point the lead's leg already labels stays unlabelled (review P4 I2).
                     for (int i = 0; i + 1 < p.Length; i++)
                         legs.Add(new RouteLeg
@@ -75,10 +81,19 @@ namespace WingCommand
                 case TaskKind.Orbit:
                 case TaskKind.Hold:
                 {
-                    float r = TaskLead.OrbitRadius(speed);
-                    rings.Add(new RouteRing { X = p[0].X, Z = p[0].Z, Radius = r });
-                    float km = Distance(lead.X, lead.Z, p[0].X, p[0].Z) / 1000f;
-                    if (km * 1000f > r) legs.Add(new RouteLeg { FromX = lead.X, FromZ = lead.Z, ToX = p[0].X, ToZ = p[0].Z, Number = 1, Km = km, Eta = Eta(km, speed) });
+                    float r = task.EffectiveOrbitRadius(speed);
+                    string ringLabel = null;
+                    if (task.Awacs)
+                    {
+                        ringLabel = "AWACS · " + AwacsRules.OrbitLabel(r);
+                        if (!float.IsNaN(task.Altitude))
+                            ringLabel += " · " + (Math.Round(task.Altitude / 100f) / 10.0).ToString("0.0", CultureInfo.InvariantCulture) + "k";
+                    }
+                    rings.Add(new RouteRing { X = p[0].X, Z = p[0].Z, Radius = r, Awacs = task.Awacs, Label = ringLabel });
+                    float d = Distance(lead.X, lead.Z, p[0].X, p[0].Z);
+                    float threshold = task.OrbitRadius > 0f ? r + WingPlanner.ArriveRadius : r;
+                    if (d > threshold)
+                        legs.Add(new RouteLeg { FromX = lead.X, FromZ = lead.Z, ToX = p[0].X, ToZ = p[0].Z, Number = 1, Km = d / 1000f, Eta = Eta(d / 1000f, speed), Active = true });
                     return;
                 }
             }

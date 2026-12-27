@@ -26,7 +26,7 @@ namespace WingCommand
     {
         public static float DecisionPeriod = 0.2f, MinDwell = 2f;
         public static float CaptureSigma = 0.99f, CaptureSeconds = 3f;
-        public static float LostSlotSpacings = 2.5f, LostSlotSeconds = 2f;
+        public static float LostSlotSpacings = 2.5f, LostSlotMinMetres = 200f, LostSlotSeconds = 2f;
 
         private Persistence captured, lostSlot;
         private float sinceDecision;
@@ -41,7 +41,7 @@ namespace WingCommand
             Dwell += dt;
             sinceDecision += dt;
             bool isCaptured = captured.Update(m.Sigma >= CaptureSigma, CaptureSeconds, dt);
-            bool isLost = lostSlot.Update(m.SlotError > LostSlotSpacings * m.Spacing, LostSlotSeconds, dt);
+            bool isLost = lostSlot.Update(m.SlotError > System.Math.Max(LostSlotSpacings * m.Spacing, LostSlotMinMetres), LostSlotSeconds, dt);
 
             // Defend and a reaction maneuver are the brain's own: entered and left only by Force.
             if (Current == BehaviourId.Defend || Current == BehaviourId.React) return false;

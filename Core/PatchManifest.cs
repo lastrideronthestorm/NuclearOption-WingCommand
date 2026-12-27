@@ -16,6 +16,7 @@ namespace WingCommand
             typeof(WingMenuActionPatches),
             typeof(WingRadialMenuPatches),
             typeof(WingRadialMenuPatches.AwakePatch),
+            typeof(WingCommandWheelPatches),
             typeof(PlayerAutopilotPatches),
             typeof(RunwayLockPatch),
             typeof(EjectGuard),
@@ -43,6 +44,13 @@ namespace WingCommand
             typeof(WingMapTint.MapIconColorPatch),
             typeof(WingMapTint.ShowAirbasePatch),
             typeof(WingHudTint.UpdateColorPatch),
+            typeof(WingTargetNames.PhysicalAllyHoverPatch),
+            typeof(WingTargetNames.AllyHoverPatch),
+            typeof(WingTargetNames.PhysicalTargetInfoPatch),
+            typeof(WingTargetNames.LegacyTargetInfoPatch),
+            typeof(WingTargetNames.TargetScreenPatch),
+            typeof(WingTargetNames.MapTargetMarkerPatch),
+            typeof(WingTargetNames.MapInfoTextPatch),
         };
 
         /// <summary>"DeclaringType.Method" names that must be patched after <see cref="Apply"/>.</summary>
@@ -54,6 +62,7 @@ namespace WingCommand
             "RadialMenuMain.SetupMain",
             "RadialMenuMain.OpenMenu",
             "RadialMenuMain.OnDestroy",
+            "RadialMenuMain.IsInUse",
             "SceneSingleton`1.Awake",
             "PilotPlayerState.PlayerAxisControls",
             "PilotPlayerState.PlayerThrottleAxis1Controls",
@@ -75,11 +84,18 @@ namespace WingCommand
             "DynamicMap.MapControls",
             "UnitMapIcon.ClickIcon",
             "MapIcon.UpdateColor",
-            "UnitMapIcon.UnitMapIcon_UpdateColor",
+            "UnitMapIcon." + WingMapTint.UnitRepaintMethod.Name,
             "UnitMapIcon.SetIcon",
             "UnitMapIcon.UpdateIcon",
             "DynamicMap.ShouldShowAirbase",
             "HUDUnitMarker.UpdateColor",
+            "PhysicalAllyInfo.UpdateAllyInfoOnHover",
+            "AllyInfo.UpdateAllyInfoOnHover",
+            "PhysicalHMDCenter.UpdateTargetInfo",
+            "CombatHUD.ShowTargetInfo",
+            "TargetScreenUI.UpdateTargetInfo",
+            "TargetMarker.ExtraSetup",
+            "UnitMapIcon.GetInfoText",
         };
 
         internal static void Apply(Harmony harmony, ManualLogSource log)

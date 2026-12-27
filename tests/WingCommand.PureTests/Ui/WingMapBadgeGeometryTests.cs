@@ -17,6 +17,7 @@ namespace WingCommand.PureTests
             float cornerRadius = (float)Math.Sqrt(width * width + height * height) / 2f;
             Assert.True(badge.InnerRadiusPixels - WingMapBadgeGeometry.FeatherPixels - cornerRadius >= 1.89f);
             Assert.True(badge.CommandHalfExtentPixels > badge.OuterRadiusPixels + 2f);
+            Assert.True(badge.StatusOffsetPixels > badge.OuterRadiusPixels + 8f);
         }
 
         [Fact]

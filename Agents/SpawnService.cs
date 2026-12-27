@@ -214,7 +214,7 @@ namespace WingCommand
             }
 
             Vec3 lp = leader.GlobalPosition().ToVec3();
-            Vec3 lv = leader.CockpitRB().velocity.ToVec3();
+            Vec3 lv = leader.CockpitRB().linearVelocity.ToVec3();
             Vec3 v0 = rotary ? AirStart.RotaryVelocity(lv, RotaryCruise(template)) : AirStart.Velocity(lv, LoadedMinimum(definition, template));
             Quaternion rotation = Quaternion.LookRotation((rotary ? AirStart.Heading(lv) : AirStart.Direction(v0)).ToUnity());
             LiveryKey livery = definition == leader.definition ? leader.NetworkLiveryKey : default;
@@ -378,7 +378,7 @@ namespace WingCommand
                     // A fresh loadout per aircraft (never a shared scratch); null lets the game arm it (AUTO).
                     Loadout loadout = WingLoadoutCatalog.Build(definition, r.Template ?? (r.OwnLoadout ? CallSpec.YourLoadout : null));
                     // R5: the airframe's LOADOUT livery while the faction still offers it, else its own random one (never builtin 0).
-                    LiveryKey livery = WingLoadoutTemplates.LiveryFor(definition, hq);
+                    LiveryKey livery = WingLoadoutTemplates.LiveryFor(definition, hq, pilot);
                     // Review R4a: a chosen fit passes the game's own mount checks here, per aircraft (the field's warheads).
                     if (loadout != null) WingLoadoutCatalog.Vet(loadout, definition, airbase, hq);
                     // Review R4a: a hangar at a field nobody owns has no faction to spawn for (the game throws); an unowned field
@@ -499,7 +499,7 @@ namespace WingCommand
                 int sample = FieldBounds.SampleOf(traffic.Field, i);
                 if (sample < 0) continue;
                 GameObject before = GameAccess.GetHangarSpawnedObject(h);
-                if (!h.TrySpawnAircraft(null, definition, livery, loadout, fuel).Allowed) continue;
+                if (!h.TrySpawnAircraft(null, definition, livery, loadout, null, fuel).Allowed) continue;
                 used.Add(h);
                 Transform t = h.GetSpawnTransform();
                 return new GroundLaunch

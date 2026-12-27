@@ -183,11 +183,11 @@ namespace WingCommand
             {
                 key = (current != null ? current.Id.GetHashCode() : 1) + WingLoadoutTemplates.Revision * 31 + (airframe != null ? airframe.GetHashCode() : 0)
                     + tilePage * 7 + hpPage * 131 + (client ? 3 : 0) + (asking ? 5 : 0) + (nameField.Dirty ? 17 : 0) + airframes.Count * 1009
-                    + (WingRequisition.FitOf(airframe) != null ? WingRequisition.FitOf(airframe).GetHashCode() : 0) + mission.Rank * 13
+                    + (WingRequisition.FitOf(airframe) != null ? WingRequisition.FitOf(airframe).GetHashCode() : 0) + mission.Rank * 13 + WingPilotRoster.Version * 37
                     + (mission.TacticalOpen ? 19 : 0) + (mission.StrategicOpen ? 23 : 0);
             }
             nameField.EditingId = current?.Id;
-            if (key == pageKey) return;
+            if (key == pageKey && ReferenceEquals(liveryFaction, hq != null ? hq.faction : null)) return;
             pageKey = key;
             RefreshCard(asking);
             RefreshTiles();
@@ -250,7 +250,10 @@ namespace WingCommand
 
         // ---------------------------------------------------------------- the pinned LIVERY row
 
-        private TMP_Text liveryKey, liveryLabel;
+        private TMP_Text liveryKey, liveryLabel, targetLabel;
+        private AvButton[] targetStepper;
+        private readonly List<WingPilot> targets = new List<WingPilot>();
+        private WingPilot liveryPilot;
         private AvButton[] liveryStepper;
         private readonly List<WingLoadoutTemplates.LiveryOption> liveries = new List<WingLoadoutTemplates.LiveryOption>();
         private readonly List<string> liveryTokens = new List<string>();
@@ -268,7 +271,11 @@ namespace WingCommand
             AvKit.Place(liveryRoot, new Rect(0f, top, 1f, BezelLayout.LiveryPin));
             float y = -(BezelLayout.LiveryPin - BezelLayout.LiveryRow);
             liveryKey = WmcKit.Text(liveryRoot, new Rect(body.x, y, 112f, BezelLayout.LiveryRow), "metric-key");
-            liveryStepper = AvKit.Stepper(liveryRoot, body.x + 116f, y, width - 116f, out liveryLabel, () => StepLivery(-1), () => StepLivery(1),
+            targetStepper = AvKit.Stepper(liveryRoot, body.x + 116f, y, 210f, out targetLabel,
+                () => StepTarget(-1), () => StepTarget(1), "Choose the airframe default or a pilot. This does not change the next launch.");
+            ids["lo.pilot.prev"] = targetStepper[0];
+            ids["lo.pilot.next"] = targetStepper[1];
+            liveryStepper = AvKit.Stepper(liveryRoot, body.x + 332f, y, width - 332f, out liveryLabel, () => StepLivery(-1), () => StepLivery(1),
                 "The livery this airframe's wingmen wear (STANDARD: the faction's own).");
             ids["lo.livery.prev"] = liveryStepper[0];
             ids["lo.livery.next"] = liveryStepper[1];
@@ -277,7 +284,18 @@ namespace WingCommand
         private void RefreshLivery()
         {
             Faction faction = hq != null ? hq.faction : null;
-            if (!ReferenceEquals(liveryFor, airframe) || !ReferenceEquals(liveryFaction, faction))
+            WingPilotRoster.Roster(targets);
+            if (client) targets.Clear();
+            targets.RemoveAll(p => p.Lost || string.IsNullOrWhiteSpace(p.Callsign));
+            if (!targets.Contains(liveryPilot)) liveryPilot = null;
+            WmcKit.Set(targetLabel, liveryPilot == null ? "ALL PILOTS" : WmcText.Cut(liveryPilot.Callsign, 16));
+            foreach (AvButton b in targetStepper)
+            {
+                b.SetEnabled(targets.Count > 0);
+                b.WithTooltip(client ? "The host manages pilot liveries." : targets.Count == 0 ? "Recruit a pilot on WING first."
+                    : "Choose a pilot or edit the shared default. This does not change the next launch.");
+            }
+            if (liveries.Count == 0 || !ReferenceEquals(liveryFor, airframe) || !ReferenceEquals(liveryFaction, faction))
             {
                 liveryFor = airframe;
                 liveryFaction = faction;
@@ -287,22 +305,55 @@ namespace WingCommand
             }
             string code = airframe != null ? SupplyWords.Code(airframe.code, airframe.unitName) : WmcText.Unknown;
             WmcKit.Set(liveryKey, LoadoutWords.LiveryKey(code));
-            int i = LiveryChoice.IndexOf(liveryTokens, WingLoadoutTemplates.LiveryTokenOf(airframe));
-            WmcKit.Set(liveryLabel, liveries.Count > 0 ? liveries[i].Label : LoadoutWords.Standard);
-            bool can = airframe != null && liveries.Count > 1;
+            string saved = WingLoadoutTemplates.LiveryTokenOf(airframe, liveryPilot);
+            int i = LiveryChoice.IndexOf(liveryTokens, saved);
+            bool unavailable = saved != null && i == 0;
+            string label = liveries[i].Label;
+            if (liveryPilot != null && i == 0)
+            {
+                int shared = LiveryChoice.IndexOf(liveryTokens, WingLoadoutTemplates.LiveryTokenOf(airframe));
+                label = "DEFAULT - " + liveries[shared].Label;
+            }
+            WmcKit.Set(liveryLabel, unavailable ? "UNAVAILABLE - " + label : label);
+            bool can = airframe != null && (liveries.Count > 1 || unavailable);
             foreach (AvButton b in liveryStepper)
             {
                 b.SetEnabled(can);
-                b.WithTooltip(can ? "The livery this airframe's wingmen wear (STANDARD: the faction's own)."
+                b.WithTooltip(unavailable ? "This skin is unavailable. Either arrow clears the saved choice." : can ? (liveryPilot == null ? "Shared default for this airframe. Individual choices take priority."
+                    : "Livery for " + liveryPilot.Callsign + " on this airframe. DEFAULT follows ALL PILOTS.")
                     : airframe == null ? "Pick an airframe first." : "This faction offers no other livery for it.");
+            }
+        }
+
+        private void StepTarget(int dir)
+        {
+            RefreshLivery();
+            int next = LiveryChoice.Step(targets.IndexOf(liveryPilot) + 1, targets.Count + 1, dir);
+            liveryPilot = next == 0 ? null : targets[next - 1];
+            RefreshLivery();
+        }
+
+        private void SaveLivery(string token)
+        {
+            WingLoadoutTemplates.SetLivery(airframe, token, liveryPilot);
+            WingService wing = WingService.Instance;
+            if (client || wing == null) return;
+            foreach (WingMember m in wing.Members)
+            {
+                if (m.Released || m.Aircraft == null || m.Aircraft.definition != airframe) continue;
+                WingPilot pilot = WingPilotRoster.Of(m);
+                if (pilot == null || (liveryPilot != null && pilot != liveryPilot)) continue;
+                if (liveryPilot == null && LiveryChoice.IndexOf(liveryTokens, WingLoadoutTemplates.LiveryTokenOf(airframe, pilot)) > 0) continue;
+                WingLoadoutTemplates.ApplyLivery(m.Aircraft, pilot, editing: true);
             }
         }
 
         private void StepLivery(int dir)
         {
-            if (airframe == null || liveries.Count <= 1) return;
-            int i = LiveryChoice.IndexOf(liveryTokens, WingLoadoutTemplates.LiveryTokenOf(airframe));
-            WingLoadoutTemplates.SetLivery(airframe, liveryTokens[LiveryChoice.Step(i, liveries.Count, dir)]);
+            if (airframe == null || liveries.Count == 0) return;
+            string saved = WingLoadoutTemplates.LiveryTokenOf(airframe, liveryPilot);
+            int i = LiveryChoice.IndexOf(liveryTokens, saved);
+            SaveLivery(saved != null && i == 0 ? null : liveryTokens[LiveryChoice.Step(i, liveries.Count, dir)]);
             WmcPanel.Instance?.Refresh();
         }
     }

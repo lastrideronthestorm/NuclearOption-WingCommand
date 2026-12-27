@@ -17,7 +17,7 @@ namespace WingCommand
     {
         public const string PluginGuid = "com.marci.wingcommand";
         public const string PluginName = "Wing Command";
-        public const string PluginVersion = "1.0.0";
+        public const string PluginVersion = "1.0.1";
         public const string PluginPrerelease = "";
 
         /// <summary>"1.0.0", or "1.0.0-alpha.5" for a prerelease (the log line, the multiplayer handshake).</summary>
@@ -72,6 +72,7 @@ namespace WingCommand
             runtime.Register(new SpawnService());
             runtime.Register(new PlayerAutopilot());
             runtime.Register(new WingHotkeys());
+            runtime.Register(new WingCommandWheel());
             runtime.Register(new WingHudPanel());
             runtime.Register(new WmcPanel());
             runtime.Register(new DevService());
@@ -79,6 +80,8 @@ namespace WingCommand
 
             Logger.LogInfo($"{PluginName} {FullVersion} loaded. " +
                 $"mvid={typeof(Plugin).Assembly.ManifestModule.ModuleVersionId}");
+            Logger.LogInfo($"[CommandWheel] open binding: key={(Settings.KeyCommandWheel.Value.MainKey == KeyCode.None ? "unbound" : Settings.KeyCommandWheel.Value.ToString())}, " +
+                $"stick={(string.IsNullOrWhiteSpace(Settings.HotasCommandWheel.Value) ? "unbound" : Settings.HotasCommandWheel.Value)}");
             Logger.LogInfo(new WingDiagnostic(WingDiagnosticEvent.PluginReady, 0));
             if (WingConfig.SimRun) Logger.LogInfo("Sim run: the player's records are left alone; this run's go to " + WingConfig.RecordsRoot);
             LogVerbose($"Effective settings: Mode={Settings.Mode.Value} DevTools={Settings.DevTools.Value} " +

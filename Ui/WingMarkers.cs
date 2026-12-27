@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using System.Globalization;
 using UnityEngine;
 
 namespace WingCommand
@@ -21,13 +23,42 @@ namespace WingCommand
         private static readonly List<Mark> marks = new List<Mark>(), previous = new List<Mark>();
         private static readonly List<Unit> downed = new List<Unit>();
         private static readonly string[,] badges = new string[ElementRoster.MaxElements, 40];
+        private static string cachedSquadronRaw;
+        private static char cachedBadgePrefix;
         private static float nextPoll;
 
         public static void Reset()
         {
             marks.Clear();
             previous.Clear();
+            cachedSquadronRaw = null;
+            cachedBadgePrefix = '\0';
+            Array.Clear(badges, 0, badges.Length);
             nextPoll = 0f;
+        }
+
+        private static void SyncBadgeCache()
+        {
+            string raw = Plugin.Settings?.SquadronName?.Value ?? string.Empty;
+            if (string.Equals(raw, cachedSquadronRaw, StringComparison.Ordinal)) return;
+            cachedSquadronRaw = raw;
+            char next = SquadronIdentity.BadgePrefix(raw);
+            if (next != cachedBadgePrefix)
+            {
+                cachedBadgePrefix = next;
+                Array.Clear(badges, 0, badges.Length);
+            }
+        }
+
+        /// <summary>Syncs the badge cache and reasserts every current map/HUD mark immediately (e.g. after renaming the squadron).</summary>
+        public static void RefreshNow()
+        {
+            SyncBadgeCache();
+            for (int i = 0; i < marks.Count; i++)
+            {
+                WingMapTint.Reassert(marks[i].Unit);
+                WingHudTint.Reassert(marks[i].Unit);
+            }
         }
 
         public static void Tick(WingService w)
@@ -98,11 +129,18 @@ namespace WingCommand
         public static Color ColorOf(Role role, int element) =>
             role == Role.Member ? WmcMapOverlay.ElementColor(element) : role == Role.Downed ? DownedColor : TargetColor;
 
-        /// <summary>"B4": the element's letter and the member's number, built once per pair.</summary>
+        /// <summary>"M2" when a squadron name is set (first letter/digit + number), otherwise "B4" (element letter + number).</summary>
         public static string Badge(int element, int number)
         {
             if (element < 0 || element >= ElementRoster.MaxElements || number < 0 || number >= badges.GetLength(1)) return null;
-            return badges[element, number] ?? (badges[element, number] = ElementRoster.Letter(element) + number);
+            SyncBadgeCache();
+            string cached = badges[element, number];
+            if (cached != null) return cached;
+            string built = cachedBadgePrefix != '\0'
+                ? cachedBadgePrefix + number.ToString(CultureInfo.InvariantCulture)
+                : ElementRoster.Letter(element) + number.ToString(CultureInfo.InvariantCulture);
+            badges[element, number] = built;
+            return built;
         }
 
         public static string DownedLabel(Unit unit)

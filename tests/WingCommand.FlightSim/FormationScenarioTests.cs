@@ -402,5 +402,158 @@ namespace WingCommand.FlightSim
             }
             Assert.True(wing.Wing.Frame.Slots[0].Lateral < 0f, "the shape did not mirror");
         }
+
+        [Fact]
+        public void FastCloseFingerFourRejoinsFromHighOffsetAndHoldsThroughClimbingTurns()
+        {
+            var wyvernPlant = new PlantParams
+            {
+                MassKg = 12000f,
+                WingAreaM2 = 38f,
+                Cd0 = 0.022f,
+                InducedK = 0.12f,
+                ClMax = 1.4f,
+                DryThrustN = 125000f,
+                AfterburnerThrustN = 195000f,
+                AfterburnerThrottle = 0.9f,
+                GLimit = 9f,
+                NegativeGLimit = 3f,
+                CornerSpeed = 180f,
+                MaxRollAngularVel = 6f,
+                RollTightness = 1f,
+                RollAuthorityRadS = 4f,
+                RollAuthoritySpeed = 200f,
+                RollLagS = 0.2f,
+                LoadLagS = 0.25f,
+                EngineLagS = 1.6f,
+            };
+            AirframeProfile wyvernProfile = AirframeProfile.Derive(new ProfileInputs
+            {
+                UnitName = "sim-x02s",
+                Class = AirframeClass.FixedWing,
+                MaxSpeed = 850f,
+                PidReferenceAirspeed = 180f,
+                CruiseThrottle = 0.99f,
+                CornerSpeed = 180f,
+                GLimit = 9f,
+                FbwGLimit = 9f,
+                FbwCornerSpeed = 180f,
+                FbwMaxRollAngularVel = 6f,
+                MaxRadius = 11f,
+                PublishedStallKmh = 200f,
+            });
+            var leader = new VirtualLeader(new Vec3(0f, 2550f, 0f), 320f, 0f);
+            var wing = new MixedSimWing(leader, SimFormations.Get("finger-four-right"), FormationCatalog.Close);
+            var starts = new[]
+            {
+                new Vec3(-1500f, 3250f, -400f),
+                new Vec3(60f, 2550f, -350f),
+                new Vec3(-1300f, 3300f, -550f),
+            };
+            for (int k = 0; k < 3; k++)
+            {
+                var plant = new FixedWingPlant(wyvernPlant, starts[k], 320f, 30f);
+                wing.Add(plant, wyvernProfile, plant.ThrottleActual);
+                wing.Pilots[k].Precision = 0.90f;
+                wing.Pilots[k].Aggression = 0.78f;
+            }
+
+            float minSeparation = float.MaxValue;
+            var captured = new[] { float.NaN, float.NaN, float.NaN };
+            float holdStart = float.NaN;
+            var err2 = new double[3];
+            int holdSamples = 0;
+            bool leftStationKeep = false;
+            const float maxJoinSeconds = 150f, holdDuration = 30f;
+
+            for (int i = 0; i < (int)((maxJoinSeconds + holdDuration) * 60); i++)
+            {
+                float t = i * Dt;
+                if (float.IsNaN(holdStart))
+                    leader.Step(0f, Dt, 320f, 0f);
+                else
+                {
+                    float ht = t - holdStart;
+                    float bank = ((int)(ht / 7.5f) % 2 == 0) ? 25f : -25f;
+                    float gamma = 3f * (float)Math.Sin(2.0 * Math.PI * ht / 15.0);
+                    leader.Step(bank, Dt, 320f, gamma);
+                }
+                wing.Step();
+                minSeparation = Math.Min(minSeparation, wing.MinSeparation());
+
+                bool allStation = true;
+                for (int k = 0; k < 3; k++)
+                {
+                    bool inStation = wing.Pilots[k].Mind.Current == BehaviourId.StationKeep;
+                    if (float.IsNaN(captured[k]) && inStation) captured[k] = wing.Time;
+                    if (!inStation) allStation = false;
+                }
+                if (float.IsNaN(holdStart) && allStation) holdStart = wing.Time;
+                else if (!float.IsNaN(holdStart))
+                {
+                    holdSamples++;
+                    for (int k = 0; k < 3; k++)
+                    {
+                        float e = wing.SlotError(k);
+                        err2[k] += e * e;
+                        if (wing.Pilots[k].Mind.Current != BehaviourId.StationKeep) leftStationKeep = true;
+                    }
+                    if (wing.Time - holdStart >= holdDuration) break;
+                }
+                else if (wing.Time >= maxJoinSeconds) break;
+            }
+
+            Assert.True(minSeparation >= 32f, $"separation {minSeparation:0.0} m");
+            for (int k = 0; k < 3; k++)
+                Assert.True(!float.IsNaN(captured[k]) && captured[k] <= maxJoinSeconds,
+                    $"member {k + 1} captured at {captured[k]:0.0} s (mind={wing.Pilots[k].Mind.Current}, err={wing.SlotError(k):0.0} m, sigma={wing.Pilots[k].LastRejoin.Sigma:0.00})");
+            Assert.False(float.IsNaN(holdStart), "all three never held StationKeep together");
+            Assert.False(leftStationKeep, "at least one member dropped out of StationKeep during climbing turns");
+            for (int k = 0; k < 3; k++)
+            {
+                double rms = Math.Sqrt(err2[k] / Math.Max(1, holdSamples));
+                Assert.True(rms < 40.0, $"member {k + 1}: climbing-turn RMS {rms:0.0} m");
+            }
+        }
+
+        [Fact]
+        public void FirstTakeoffFormsUpWhileOtherWingmenRemainGrounded()
+        {
+            // Player flying north at 1000 m, 160 m/s; #2 and #4 remain grounded at the airbase.
+            // #3 just left ClimbOut at 100 m MSL, 1.5 km ahead-right, 110 m/s, heading +60° off runway.
+            var leader = new VirtualLeader(new Vec3(0f, 1000f, 0f), 160f, 0f);
+            var wing = new SimWing(leader, SimFormations.Get("finger-four-right"), FormationCatalog.Standard,
+                new[] { new Vec3(-4000f, 30f, 3000f), new Vec3(1500f, 100f, 1500f), new Vec3(-4000f, 30f, 3000f) },
+                110f, 60f);
+            wing.Grounded[0] = true;
+            wing.Grounded[2] = true;
+
+            float minSeparation = float.MaxValue;
+            float minSpeed = float.MaxValue;
+            float headingAt15 = float.NaN;
+            float altAt15 = float.NaN;
+            float capturedAt = float.NaN;
+
+            for (int i = 0; i < 150 * 60; i++)
+            {
+                leader.Step(0f, Dt, 160f, 0f);
+                wing.Step();
+                minSeparation = Math.Min(minSeparation, wing.MinSeparation());
+                minSpeed = Math.Min(minSpeed, wing.Plants[1].Speed);
+                if (i == 15 * 60 - 1)
+                {
+                    headingAt15 = Scalar.Wrap180(wing.Plants[1].HeadingDeg);
+                    altAt15 = wing.Plants[1].Position.Y;
+                }
+                if (float.IsNaN(capturedAt) && wing.Pilots[1].Mind.Current == BehaviourId.StationKeep)
+                    capturedAt = wing.Time;
+            }
+
+            Assert.True(headingAt15 < 30f, $"#3 did not turn toward leader by 15 s (heading {headingAt15:0.0} deg)");
+            Assert.True(altAt15 > 250f, $"#3 did not climb > 150 m by 15 s (alt {altAt15:0.0} m)");
+            Assert.True(minSpeed > 1.05f * wing.Profile.MinimumSpeed(1f), $"#3 slowed to {minSpeed:0.0} m/s");
+            Assert.True(minSeparation >= wing.SafeRadius, $"separation {minSeparation:0.0} m");
+            Assert.False(float.IsNaN(capturedAt), $"#3 never reached StationKeep (mind={wing.Pilots[1].Mind.Current}, err={wing.SlotError(1):0.0} m, sigma={wing.Pilots[1].LastRejoin.Sigma:0.00})");
+        }
     }
 }

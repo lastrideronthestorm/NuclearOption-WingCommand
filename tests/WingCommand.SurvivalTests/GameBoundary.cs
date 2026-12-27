@@ -32,7 +32,7 @@ namespace UnityEngine
         public static float Dot(Vector3 a, Vector3 b) => a.x * b.x + a.y * b.y + a.z * b.z;
     }
     public class Transform { public Vector3 position; }
-    public class Rigidbody { public Vector3 velocity; }
+    public class Rigidbody { public Vector3 linearVelocity; }
     public static class Mathf
     {
         public static float Clamp(float v, float min, float max) => Math.Clamp(v, min, max);
@@ -125,12 +125,25 @@ public class ChaffEjector : Countermeasure { public void Fire() {} }
 public class FlareEjector : Countermeasure { public void Fire() {} }
 public class RadarJammer : Countermeasure { public void Fire() {} }
 public class MessageManager {}
+public readonly struct PilotIndex : IEquatable<PilotIndex>
+{
+    public readonly byte RawValue;
+    public PilotIndex(int index) { RawValue = (byte)(index + 1); }
+    public bool IsValid => RawValue > 0;
+    public bool IsPrimary => RawValue == 1;
+    public int Index => RawValue - 1;
+    public bool Equals(PilotIndex other) => RawValue == other.RawValue;
+    public override bool Equals(object obj) => obj is PilotIndex other && Equals(other);
+    public override int GetHashCode() => RawValue;
+    public static bool operator ==(PilotIndex left, PilotIndex right) => left.RawValue == right.RawValue;
+    public static bool operator !=(PilotIndex left, PilotIndex right) => left.RawValue != right.RawValue;
+}
 public class PilotDismounted : Unit
 {
     public enum PilotState { ejecting, landing, dead }
     public PilotState animationState;
     public PersistentID parentUnit;
-    public byte pilotNumber;
+    public PilotIndex pilotNumber = new PilotIndex(0);
     public bool Slung;
     public bool IsSlung() => Slung;
     public void UnitDisabled() {}

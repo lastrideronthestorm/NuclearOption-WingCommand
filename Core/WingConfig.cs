@@ -20,6 +20,11 @@ namespace WingCommand
         private const string SchemaMarker = "SchemaVersion = 1";
 
         internal static string DataRoot => Path.Combine(Paths.ConfigPath, "WingCommand", "v1");
+        internal static string WheelBindingsPath => Path.Combine(DataRoot, "wheel.user.json");
+        private static readonly KeyboardShortcut DefaultWheelKey = new KeyboardShortcut(UnityEngine.KeyCode.BackQuote);
+
+        private readonly ConfigFile configFile;
+        private bool restoringWheelBindings;
 
         private static bool? simRun;
 
@@ -34,10 +39,15 @@ namespace WingCommand
 
         public ConfigEntry<WingMode> Mode { get; }
         public ConfigEntry<string> DefaultFormation { get; }
+        public ConfigEntry<string> SquadronName { get; }
+        public ConfigEntry<float> AwacsOrbitRadius { get; }
+        internal static float DefaultAwacsOrbitRadius =>
+            AwacsRules.ClampOrbitRadius(Plugin.Settings?.AwacsOrbitRadius?.Value ?? AwacsRules.DefaultOrbitRadius);
         public ConfigEntry<SpacingPreset> DefaultSpacing { get; }
         public ConfigEntry<int> MaxWingmen { get; }
         public ConfigEntry<string> CallAirframe { get; }
         public ConfigEntry<bool> ShowHud { get; }
+        public ConfigEntry<bool> ShowCompassMarkers { get; }
         public ConfigEntry<bool> ShowWmc { get; }
         public ConfigEntry<HighlightMode> MapMarkers { get; }
         public ConfigEntry<float> HudX { get; }
@@ -48,6 +58,10 @@ namespace WingCommand
         public ConfigEntry<KeyboardShortcut> KeyNextSpacing { get; }
         public ConfigEntry<KeyboardShortcut> KeyDismiss { get; }
         public ConfigEntry<KeyboardShortcut> KeyWmc { get; }
+        public ConfigEntry<KeyboardShortcut> KeyCommandWheel { get; }
+        public ConfigEntry<string> HotasCommandWheel { get; }
+        public ConfigEntry<WheelStickInput> WheelStickSelect { get; }
+        public ConfigEntry<bool> WheelHoldToOpen { get; }
         public ConfigEntry<KeyboardShortcut> KeyApLevel { get; }
         public ConfigEntry<KeyboardShortcut> KeyApHeading { get; }
         public ConfigEntry<KeyboardShortcut> KeyApAltitude { get; }
@@ -89,6 +103,7 @@ namespace WingCommand
 
         public WingConfig(ConfigFile c)
         {
+            configFile = c;
             ArchiveLegacy(c);
             c.Bind("Meta", "SchemaVersion", SchemaVersion, new ConfigDescription(
                 "Settings schema written by Wing Command. Do not edit.", null,
@@ -99,6 +114,13 @@ namespace WingCommand
                 "wings (player-led formations always run at full rate). Applies at the next mission start.",
                 null, new ConfigurationManagerAttributes { Order = 100 }));
 
+            SquadronName = c.Bind("Wing", "SquadronName", "", new ConfigDescription(
+                "Optional squadron/wing callsign (e.g. Moon -> Moon Squadron, Moon 2, Moon 3, map badge M2/M3). Saved across missions and restarts until changed or cleared.",
+                null, new ConfigurationManagerAttributes { Order = 91 }));
+            AwacsOrbitRadius = c.Bind("Wing", "AwacsOrbitRadius", AwacsRules.DefaultOrbitRadius, new ConfigDescription(
+                "Default AWACS orbit radius in metres (1500 to 25000). Right-drag in AWACS map mode overrides per order.",
+                new AcceptableValueRange<float>(AwacsRules.MinOrbitRadius, AwacsRules.MaxOrbitRadius),
+                new ConfigurationManagerAttributes { Order = 86 }));
             DefaultFormation = c.Bind("Wing", "DefaultFormation", "finger-four-right", new ConfigDescription(
                 "Formation a new wing flies: an id from formations.json (for example finger-four-right, combat-spread).",
                 null, new ConfigurationManagerAttributes { Order = 90 }));
@@ -166,17 +188,19 @@ namespace WingCommand
                 "Saved per-pylon loadout templates (airframe|id|name|store keys; records separated by semicolons). " +
                 "Clear it to delete every template.", null, new ConfigurationManagerAttributes { IsAdvanced = true, Order = 60 }));
             LoadoutLiveries = c.Bind("Loadout", "Liveries", "", new ConfigDescription(
-                "The livery each airframe's wingmen wear (airframe|token; B = built in, A = app-data skin, W = workshop item). " +
+                "Airframe defaults and per-callsign livery overrides (airframe|token; B = built in, A = app-data skin, W = workshop item). " +
                 "Clear it for every faction's standard livery.", null, new ConfigurationManagerAttributes { IsAdvanced = true, Order = 59 }));
 
             ShowHud = c.Bind("Hud", "Show", true, new ConfigDescription(
-                "Show the wing strip and autopilot annunciator.", null, new ConfigurationManagerAttributes { Order = 80 }));
+                "Show the integrated wing status display and autopilot annunciator on the HUD.", null, new ConfigurationManagerAttributes { Order = 80 }));
             HudX = c.Bind("Hud", "OffsetX", 0f, new ConfigDescription(
                 "Move the wing strip right (+) or left (-), in HUD pixels.", new AcceptableValueRange<float>(-1500f, 1500f),
                 new ConfigurationManagerAttributes { Order = 79 }));
             HudY = c.Bind("Hud", "OffsetY", 0f, new ConfigDescription(
                 "Move the wing strip up (+) or down (-), in HUD pixels.", new AcceptableValueRange<float>(-1000f, 1000f),
                 new ConfigurationManagerAttributes { Order = 78 }));
+            ShowCompassMarkers = c.Bind("Hud", "CompassMarkers", true, new ConfigDescription(
+                "Show wingman direction markers on the HUD compass tape.", null, new ConfigurationManagerAttributes { Order = 77 }));
             ShowWmc = c.Bind("Wmc", "Show", true, new ConfigDescription(
                 "Show the WMC panel on a map bezel button (maximized map).", null, new ConfigurationManagerAttributes { Order = 70 }));
             MapMarkers = c.Bind("Wmc", "MapMarkers", HighlightMode.WingAndTargets, new ConfigDescription(
@@ -189,6 +213,29 @@ namespace WingCommand
             KeyNextSpacing = Key(c, "NextSpacing", "Next spacing preset (Close, Standard, Open, Spread).", 47);
             KeyDismiss = Key(c, "Dismiss", "Release every wingman to the game's AI.", 46);
             KeyWmc = Key(c, "Wmc", "Open the WMC on the map: maximizes the map and shows the WMC screen (planning is on the main map).", 45);
+            KeyCommandWheel = c.Bind("Keys", "CommandWheel", DefaultWheelKey, new ConfigDescription(
+                "Open the basic 5-command wingman radial wheel (default: backquote / ~).", null,
+                new ConfigurationManagerAttributes { Order = 46 }));
+            HotasCommandWheel = c.Bind("Hotas", "CommandWheel", "", new ConfigDescription(
+                "Flight stick / HOTAS button for the 5-command wingman wheel: <device>:<button>, e.g. \"T.16000M:5\", \"VKB:12\", or \"any:5\". " +
+                "Or click BIND STICK below or in WMC › PLAN › OPTIONS.", null,
+                new ConfigurationManagerAttributes { Order = 40 }));
+            c.Bind("Hotas", "BindCommandWheel", false, new ConfigDescription(
+                "Click to capture the next flight stick button press for the 5-command wheel.", null,
+                new ConfigurationManagerAttributes
+                {
+                    DispName = "Bind command wheel to stick",
+                    CustomDrawer = WingCommandWheel.DrawConfigBindButton,
+                    HideDefaultButton = true,
+                    Order = 39,
+                }));
+            WheelStickSelect = c.Bind("Hotas", "WheelStickSelect", WheelStickInput.Auto, new ConfigDescription(
+                "How a flight stick chooses a slice on the 5-command wheel: Auto (HAT + NO radial axes + mouse), " +
+                "HatOnly (HAT + NO radial axes), or StickAxis (main stick X/Y deflection + HAT + mouse).", null,
+                new ConfigurationManagerAttributes { Order = 38 }));
+            WheelHoldToOpen = c.Bind("Hud", "WheelHoldToOpen", true, new ConfigDescription(
+                "Hold the Command Wheel key/button to keep it open and release to confirm (false: tap to toggle open/confirm).", null,
+                new ConfigurationManagerAttributes { Order = 76 }));
             KeyApLevel = Key(c, "AutopilotLevel", "Autopilot: wings level.", 45);
             KeyApHeading = Key(c, "AutopilotHeading", "Autopilot: hold the current heading.", 44);
             KeyApAltitude = Key(c, "AutopilotAltitude", "Autopilot: hold the current altitude.", 43);
@@ -238,6 +285,102 @@ namespace WingCommand
                 null, new ConfigurationManagerAttributes { DispName = "Debug action logging", Order = 60 }));
 
             Directory.CreateDirectory(DataRoot);
+            RestoreWheelBindingsIfNeeded(c);
+            KeyCommandWheel.SettingChanged += OnWheelBindingChanged;
+            HotasCommandWheel.SettingChanged += OnWheelBindingChanged;
+            WheelStickSelect.SettingChanged += OnWheelBindingChanged;
+            WheelHoldToOpen.SettingChanged += OnWheelBindingChanged;
+        }
+
+        public void SaveWheelBindings()
+        {
+            try
+            {
+                configFile?.Save();
+            }
+            catch (System.Exception e)
+            {
+                Plugin.Logger?.LogWarning("[CommandWheel] Could not save BepInEx config: " + e.Message);
+            }
+
+            try
+            {
+                var snapshot = new WheelBindings
+                {
+                    Stick = HotasCommandWheel.Value ?? "",
+                    Key = KeyCommandWheel.Value.Serialize(),
+                    HasStickInput = true,
+                    StickInput = WheelStickSelect.Value,
+                    HasHoldToOpen = true,
+                    HoldToOpen = WheelHoldToOpen.Value,
+                };
+                if (!AtomicFile.WriteAllText(WheelBindingsPath, WheelBindings.ToJson(in snapshot), out string err))
+                    Plugin.Logger?.LogWarning("[CommandWheel] Could not write wheel.user.json: " + err);
+            }
+            catch (System.Exception e)
+            {
+                Plugin.Logger?.LogWarning("[CommandWheel] Could not persist wheel bindings: " + e.Message);
+            }
+        }
+
+        private void OnWheelBindingChanged(object sender, System.EventArgs e)
+        {
+            if (restoringWheelBindings) return;
+            SaveWheelBindings();
+        }
+
+        private void RestoreWheelBindingsIfNeeded(ConfigFile c)
+        {
+            string path = WheelBindingsPath;
+            if (!File.Exists(path)) return;
+            string json;
+            try { json = File.ReadAllText(path); }
+            catch (System.Exception e)
+            {
+                Plugin.Logger?.LogWarning("[CommandWheel] Could not read wheel.user.json: " + e.Message);
+                return;
+            }
+            if (!WheelBindings.TryParse(json, out WheelBindings saved)) return;
+
+            bool changed = false;
+            restoringWheelBindings = true;
+            try
+            {
+                if (string.IsNullOrWhiteSpace(HotasCommandWheel.Value) && !string.IsNullOrWhiteSpace(saved.Stick))
+                {
+                    HotasCommandWheel.Value = saved.Stick;
+                    changed = true;
+                }
+                if (KeyCommandWheel.Value.Equals(DefaultWheelKey) && saved.Key != null)
+                {
+                    KeyboardShortcut restored = KeyboardShortcut.Deserialize(saved.Key);
+                    if (!restored.Equals(KeyCommandWheel.Value))
+                    {
+                        KeyCommandWheel.Value = restored;
+                        changed = true;
+                    }
+                }
+                if (WheelStickSelect.Value == WheelStickInput.Auto && saved.HasStickInput && saved.StickInput != WheelStickInput.Auto)
+                {
+                    WheelStickSelect.Value = saved.StickInput;
+                    changed = true;
+                }
+                if (WheelHoldToOpen.Value && saved.HasHoldToOpen && !saved.HoldToOpen)
+                {
+                    WheelHoldToOpen.Value = false;
+                    changed = true;
+                }
+            }
+            finally
+            {
+                restoringWheelBindings = false;
+            }
+
+            if (changed)
+            {
+                try { c?.Save(); }
+                catch (System.Exception e) { Plugin.Logger?.LogWarning("[CommandWheel] Could not save restored bindings: " + e.Message); }
+            }
         }
 
         private static ConfigEntry<KeyboardShortcut> Key(ConfigFile c, string name, string what, int order) =>

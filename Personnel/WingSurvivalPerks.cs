@@ -82,8 +82,8 @@ namespace WingCommand
                 string seeker = missile.GetSeekerType();
                 bool radar = seeker == "ARH" || seeker == "SARH";
                 Vector3 direction = aircraft.GlobalPosition() - missile.GlobalPosition();
-                bool beaming = aircraft.rb != null && aircraft.rb.velocity.sqrMagnitude > 900f &&
-                    Math.Abs(Vector3.Dot(aircraft.rb.velocity.normalized, direction.normalized)) < 0.258819f;
+                bool beaming = aircraft.rb != null && aircraft.rb.linearVelocity.sqrMagnitude > 900f &&
+                    Math.Abs(Vector3.Dot(aircraft.rb.linearVelocity.normalized, direction.normalized)) < 0.258819f;
                 float chance = PilotPerks.MissileErrorChance(Has(aircraft, PilotPerk.Ghost),
                     radar && beaming && Has(aircraft, PilotPerk.NotchExpert));
                 if (chance > 0f && Random.value < chance)

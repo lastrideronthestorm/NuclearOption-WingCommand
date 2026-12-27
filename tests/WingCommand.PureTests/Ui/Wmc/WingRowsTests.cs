@@ -14,8 +14,12 @@ namespace WingCommand.PureTests
         [InlineData((int)MemberDuty.Defending, "DEFEND")]
         [InlineData((int)MemberDuty.Grounded, "GROUND")]
         [InlineData((int)MemberDuty.Settled, "LANDED")]
+        [InlineData((int)MemberDuty.Awacs, "AWACS")]
         [InlineData((int)MemberDuty.Formation, "SLOT")]
         public void StateWordFollowsTheDuty(int duty, string word) => Assert.Equal(word, WingRows.State(M(0, (MemberDuty)duty)));
+
+        [Fact]
+        public void AwacsStateUsesInfoRail() => Assert.Equal("info", WmcStyle.Rail("AWACS"));
 
         [Fact]
         public void InFormationTheStateIsTheHudPhase()
@@ -98,6 +102,73 @@ namespace WingCommand.PureTests
             Assert.Equal("38%", WmcText.Percent(0.384f));
             Assert.Equal("—", WmcText.Percent(float.NaN));
             Assert.Equal("—", WmcText.Clock(float.NaN));
+        }
+
+        [Fact]
+        public void PairLabelShowsPlayerWingAndSecondPairUnnamedAndNamed()
+        {
+            var rows = new[]
+            {
+                M(0, MemberDuty.Formation),
+                M(1, MemberDuty.Formation),
+                M(2, MemberDuty.Formation),
+            };
+            int[] elements = { 0, 1, 1 };
+
+            Assert.Equal("PAIR 1 · YOUR WING", WingRows.PairLabel(rows, 3, 0, elements, ""));
+            Assert.Equal("PAIR 2 · LEAD (A4)", WingRows.PairLabel(rows, 3, 1, elements, ""));
+            Assert.Equal("PAIR 2 · WING (A3)", WingRows.PairLabel(rows, 3, 2, elements, ""));
+
+            Assert.Equal("MOON 2 · YOUR WING", WingRows.PairLabel(rows, 3, 0, elements, "Moon"));
+            Assert.Equal("MOON 3 · LEAD (M4)", WingRows.PairLabel(rows, 3, 1, elements, "Moon"));
+            Assert.Equal("MOON 4 · WING (M3)", WingRows.PairLabel(rows, 3, 2, elements, "Moon"));
+
+            Assert.Equal("YOUR WING", WingRows.PairRoleShort(rows, 3, 0, elements, ""));
+            Assert.Equal("LEAD (A4)", WingRows.PairRoleShort(rows, 3, 1, elements, ""));
+            Assert.Equal("WING (A3)", WingRows.PairRoleShort(rows, 3, 2, elements, ""));
+        }
+
+        [Fact]
+        public void PairLabelHandlesThreeShipSoloAndNullShapeFallback()
+        {
+            var rows = new[]
+            {
+                M(0, MemberDuty.Formation),
+                M(1, MemberDuty.Formation),
+            };
+            int[] elements = { 0, 1, 1 };
+
+            Assert.Equal("PAIR 1 · YOUR WING", WingRows.PairLabel(rows, 2, 0, elements, ""));
+            Assert.Equal("PAIR 2 · SOLO", WingRows.PairLabel(rows, 2, 1, elements, ""));
+            Assert.Equal("SOLO", WingRows.PairRoleShort(rows, 2, 1, elements, ""));
+
+            var fourShip = new[]
+            {
+                M(0, MemberDuty.Formation),
+                M(1, MemberDuty.Formation),
+                M(2, MemberDuty.Formation),
+            };
+            Assert.Equal("PAIR 1 · YOUR WING", WingRows.PairLabel(fourShip, 3, 0, null, ""));
+            Assert.Equal("PAIR 2 · LEAD (A4)", WingRows.PairLabel(fourShip, 3, 1, null, ""));
+            Assert.Equal("PAIR 2 · WING (A3)", WingRows.PairLabel(fourShip, 3, 2, null, ""));
+        }
+
+        [Fact]
+        public void PairLabelHandlesDetachedElementPairsAndSolo()
+        {
+            SnapshotMember b3 = M(1, MemberDuty.Formation);
+            b3.Element = 1;
+            SnapshotMember b4 = M(2, MemberDuty.Formation);
+            b4.Element = 1;
+            var pair = new[] { b3, b4 };
+
+            Assert.Equal("ELEM B · LEAD (B4)", WingRows.PairLabel(pair, 2, 0, null, ""));
+            Assert.Equal("ELEM B · WING (B3)", WingRows.PairLabel(pair, 2, 1, null, ""));
+            Assert.Equal("LEAD (B4)", WingRows.PairRoleShort(pair, 2, 0, null, ""));
+            Assert.Equal("WING (B3)", WingRows.PairRoleShort(pair, 2, 1, null, ""));
+
+            Assert.Equal("ELEM B · SOLO", WingRows.PairLabel(pair, 1, 0, null, ""));
+            Assert.Equal("SOLO", WingRows.PairRoleShort(pair, 1, 0, null, ""));
         }
     }
 }

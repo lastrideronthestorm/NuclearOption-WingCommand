@@ -15,7 +15,7 @@ namespace WingCommand
     /// </list></summary>
     internal sealed class RateAuthority
     {
-        public static float LagSeconds = 0.25f, LearnSeconds = 2f, MinStick = 0.15f;
+        public static float LagSeconds = 0.25f, LearnSeconds = 1f, MinStick = 0.15f;
         public static float FloorDps = 15f, CeilingFactor = 2.5f;
 
         private float lagged, seed;

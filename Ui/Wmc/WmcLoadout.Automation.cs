@@ -87,13 +87,13 @@ namespace WingCommand
         {
             if (airframe == null) return false;
             RefreshLivery();
-            int i = LiveryChoice.IndexOf(liveryTokens, WingLoadoutTemplates.LiveryTokenOf(airframe));
+            int i = LiveryChoice.IndexOf(liveryTokens, WingLoadoutTemplates.LiveryTokenOf(airframe, liveryPilot));
             int to = Same(arg, "next") ? LiveryChoice.Step(i, liveries.Count, 1) : Same(arg, "prev") ? LiveryChoice.Step(i, liveries.Count, -1) : -1;
             if (to < 0 && int.TryParse(arg, NumberStyles.None, CultureInfo.InvariantCulture, out int index)) to = index;
             for (int k = 0; to < 0 && k < liveries.Count; k++)
                 if (Same(liveries[k].Label, arg)) to = k;
             if (to < 0 || to >= liveries.Count) return false;
-            WingLoadoutTemplates.SetLivery(airframe, liveryTokens[to]);
+            SaveLivery(liveryTokens[to]);
             return true;
         }
 
@@ -123,7 +123,7 @@ namespace WingCommand
         public void Report(Dictionary<string, object> into)
         {
             Resolve();
-            int liveryIndex = LiveryChoice.IndexOf(liveryTokens, WingLoadoutTemplates.LiveryTokenOf(airframe));
+            int liveryIndex = LiveryChoice.IndexOf(liveryTokens, WingLoadoutTemplates.LiveryTokenOf(airframe, liveryPilot));
             into["lo_tiles"] = airframes.Count;
             into["lo_selected"] = airframe != null ? 1 : 0;
             into["lo_airframe"] = airframe != null ? airframe.unitName : "";
@@ -140,6 +140,7 @@ namespace WingCommand
             into["lo_mass"] = current != null ? summary.Mass : 0f;
             into["lo_role"] = current != null ? LoadoutWords.Role(summary) : "";
             into["lo_chip"] = chipText.text;
+            into["lo_livery_pilot"] = liveryPilot?.Callsign ?? "";
             into["lo_liveries"] = liveries.Count;
             into["lo_livery_index"] = liveryIndex;
             into["lo_livery"] = liveries.Count > 0 ? liveries[liveryIndex].Label : "";

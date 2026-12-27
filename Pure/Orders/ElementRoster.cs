@@ -70,6 +70,11 @@ namespace WingCommand
             return null;
         }
 
+        public void ClearName(int e)
+        {
+            if (e > 0 && e < MaxElements) names[e] = null;
+        }
+
         public void Members(int e, List<uint> into)
         {
             into.Clear();
@@ -135,6 +140,37 @@ namespace WingCommand
                 if (was > 0 && Count(was) == 0) names[was] = null;
             }
             return new ScopeTarget { Element = free, Detached = true };
+        }
+
+        /// <summary>Assigns AWACS members to a dedicated detached element (B-D) even for a single-ship wing, or retasks
+        /// an existing detached element containing exactly these members.</summary>
+        public ScopeTarget ResolveAwacs(IReadOnlyList<uint> ids)
+        {
+            moved.Clear();
+            picked.Clear();
+            if (ids != null)
+                foreach (uint id in ids)
+                    if (of.ContainsKey(id) && !picked.Contains(id)) picked.Add(id);
+            if (picked.Count == 0) return Refuse("nobody selected is in the wing");
+            for (int e = 1; e < MaxElements; e++)
+                if (Count(e) == picked.Count && AllIn(e)) return new ScopeTarget { Element = e };
+            int free = -1;
+            for (int e = 1; e < MaxElements && free < 0; e++)
+                if (Count(e) == 0) free = e;
+            if (free >= 0)
+            {
+                names[free] = null;
+                foreach (uint id in picked)
+                {
+                    int was = of[id];
+                    moved.Add(new KeyValuePair<uint, int>(id, was));
+                    of[id] = free;
+                    if (was > 0 && Count(was) == 0) names[was] = null;
+                }
+                return new ScopeTarget { Element = free, Detached = true };
+            }
+            if (Count(0) == picked.Count && AllIn(0)) return new ScopeTarget { Element = 0 };
+            return Refuse("all four elements are in use");
         }
 
         public void Merge(int e)

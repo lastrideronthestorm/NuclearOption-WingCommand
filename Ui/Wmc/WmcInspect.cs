@@ -320,8 +320,8 @@ namespace WingCommand
         {
             WmcPanel panel = WmcPanel.Instance;
             if (pilotCallsign == null || panel == null || panel.WingPage == null) return;
-            panel.Show(WmcTabs.Squadron);
-            panel.WingPage.ShowSub(WmcWing.SubRoster);
+            panel.Show(WmcTabs.Wing);
+            panel.WingHub?.ShowSub(WmcWingHub.SubRoster);
             panel.Refresh();
             panel.WingPage.Inspect(pilotCallsign);
             panel.Refresh();

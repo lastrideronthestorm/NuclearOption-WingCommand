@@ -69,7 +69,7 @@ namespace WingCommand
             return new RawAircraftSample
             {
                 Pos = a.GlobalPosition().ToVec3(),
-                Vel = rb.velocity.ToVec3(),
+                Vel = rb.linearVelocity.ToVec3(),
                 Fwd = t.forward.ToVec3(),
                 Up = t.up.ToVec3(),
                 Right = t.right.ToVec3(),

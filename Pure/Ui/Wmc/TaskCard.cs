@@ -7,7 +7,7 @@ namespace WingCommand
         public static string Text(WingTask task, int leg, Vec3 lead, float leadSpeed)
         {
             if (task == null || task.Kind == TaskKind.Form) return "FORM · on you";
-            string kind = AreaGuard.Word(task) ?? task.Kind.ToString().ToUpperInvariant();
+            string kind = (task.Awacs ? "AWACS" : null) ?? AreaGuard.Word(task) ?? task.Kind.ToString().ToUpperInvariant();
             int n = task.Points?.Length ?? 0;
             if (n == 0) return kind + " · no points";
             bool path = task.Kind == TaskKind.Move || task.Kind == TaskKind.Route || task.Kind == TaskKind.Patrol;
@@ -21,8 +21,10 @@ namespace WingCommand
                 if (task.Kind == TaskKind.Patrol) return head + (task.Loop ? " · LOOP" : " · PING-PONG");
                 return head + " · then " + (task.Then == FollowOn.Form ? "FORM" : "ORBIT");
             }
-            string where = d <= WingPlanner.ArriveRadius ? "on station" : far;
-            return kind + " · " + where + (task.Seconds > 0f ? " · for " + WmcText.Clock(task.Seconds) : "");
+            float onStation = task.OrbitRadius > 0f ? task.OrbitRadius + WingPlanner.ArriveRadius : WingPlanner.ArriveRadius;
+            string where = d <= onStation ? "on station" : far;
+            string radiusPart = task.OrbitRadius > 0f ? " · " + AwacsRules.OrbitLabel(task.OrbitRadius) : "";
+            return kind + radiusPart + " · " + where + (task.Seconds > 0f ? " · for " + WmcText.Clock(task.Seconds) : "");
         }
 
         /// <summary>The task in an element header's width (spec WMC rebuild §TACTICAL): kind, leg of a multi-point path, ETA;
@@ -30,7 +32,7 @@ namespace WingCommand
         public static string Short(WingTask task, int leg, Vec3 lead, float leadSpeed)
         {
             if (task == null || task.Kind == TaskKind.Form) return "FORM";
-            string kind = AreaGuard.Word(task) ?? task.Kind.ToString().ToUpperInvariant();
+            string kind = (task.Awacs ? "AWACS" : null) ?? AreaGuard.Word(task) ?? task.Kind.ToString().ToUpperInvariant();
             int n = task.Points?.Length ?? 0;
             if (n == 0) return kind;
             bool path = task.Kind == TaskKind.Move || task.Kind == TaskKind.Route || task.Kind == TaskKind.Patrol;
@@ -39,7 +41,8 @@ namespace WingCommand
             float d = (new Vec3(p.X, 0f, p.Z) - lead.Horizontal).Length;
             string eta = "ETA " + (leadSpeed > 1f ? WmcText.Clock(d / leadSpeed) : WmcText.Unknown);
             if (path) return n > 1 ? kind + " · LEG " + (i + 1) + "/" + n + " · " + eta : kind + " · " + eta;
-            return d <= WingPlanner.ArriveRadius ? kind + " · ON STATION" : kind + " · " + eta;
+            float onStation = task.OrbitRadius > 0f ? task.OrbitRadius + WingPlanner.ArriveRadius : WingPlanner.ArriveRadius;
+            return d <= onStation ? kind + " · ON STATION" : kind + " · " + eta;
         }
     }
 }

@@ -10,8 +10,9 @@ namespace WingCommand
     internal sealed class ConstraintChain
     {
         public static float GcasTrigger = 1.5f, GcasRelease = 3f;
-        public static float BankFloorDeg = 60f, BankRangeDeg = 25f;
-        public static float NzSlew = 3f;
+        public static float BankFloorDeg = 60f, BankRangeDeg = 27f;
+        public static float DescendTurnFloor = 0.25f;
+        public static float NzSlew = 5f;
         public static float SpeedProtectFactor = 1.5f, RecoverSinkGain = 1f, RecoverSinkMax = 10f;
         /// <summary>Least lift (g) above the horizon of the velocity frame a push-over may leave the wing while slow: all of it
         /// from <see cref="PushFloorFactor"/>·Vmin(1) up to <see cref="SpeedProtectFactor"/>·Vmin(1), none from
@@ -118,8 +119,14 @@ namespace WingCommand
                 // would turn the surplus into a climb.
                 float requested = a.BankDeg;
                 float vertical = Math.Max(0f, a.Nz * (float)Math.Cos(requested * Scalar.Deg2Rad));
+                float cosCeiling = (float)Math.Cos(ceiling * Scalar.Deg2Rad);
+                // Descending turns (AccelMapping clamps negative vertical lift to 0 → 90° bank) would otherwise
+                // yield vertical = 0 and collapse Nz to 0 g, eliminating lateral turn authority. Keep up to
+                // DescendTurnFloor (<= 0.5 g, so still descending, never zooming) capped at the requested Nz.
+                if (vertical < DescendTurnFloor)
+                    vertical = Math.Min(a.Nz * cosCeiling, DescendTurnFloor);
                 a.BankDeg = Math.Sign(a.BankDeg) * ceiling;
-                a.Nz = vertical / (float)Math.Cos(ceiling * Scalar.Deg2Rad);
+                a.Nz = vertical / cosCeiling;
                 r.BindBank(ConstraintId.Envelope, requested, a.BankDeg);
             }
 

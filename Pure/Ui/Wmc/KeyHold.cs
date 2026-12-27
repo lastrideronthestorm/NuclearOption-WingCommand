@@ -5,7 +5,7 @@ namespace WingCommand
     /// last one let go, so the Esc that ended the edit or disarmed the order never pauses the game.</summary>
     internal sealed class KeyHold
     {
-        public const int Field = 0, Map = 1;
+        public const int Field = 0, Map = 1, Wheel = 2;
 
         private int owners, releaseAt = -1;
 

@@ -56,7 +56,7 @@ namespace WingCommand
             Aircraft any = null;
             foreach (WingMember m in Members)
             {
-                if (m.Released || m.OnGround || m.Recovery != null || !m.Alive) continue;
+                if (m.Released || m.OnGround || m.Recovery != null || !m.Alive || IsAwacs(m)) continue;
                 members++;
                 sum += m.Aircraft.GlobalPosition().ToVec3();
                 any = m.Aircraft;
@@ -141,7 +141,7 @@ namespace WingCommand
                 if (d >= best) continue;
                 best = d;
                 pos = at;
-                vel = enemy.rb != null ? enemy.rb.velocity.ToVec3() : Vec3.Zero;
+                vel = enemy.rb != null ? enemy.rb.linearVelocity.ToVec3() : Vec3.Zero;
                 type = enemy.unitName;
                 unit = enemy;
             }
@@ -278,7 +278,7 @@ namespace WingCommand
             return new MissileThreat
             {
                 Present = true, Id = m.ThreatSerial, Pos = missile.GlobalPosition().ToVec3(), Seeker = m.ThreatSeeker,
-                Vel = missile.rb != null ? missile.rb.velocity.ToVec3() : Vec3.Zero,
+                Vel = missile.rb != null ? missile.rb.linearVelocity.ToVec3() : Vec3.Zero,
             };
         }
 
@@ -294,7 +294,7 @@ namespace WingCommand
         private static void Trigger(Aircraft a, bool on)
         {
             if (a.countermeasureManager == null || a.countermeasureTrigger == on) return;
-            if (on && a.countermeasureManager.activeIndex == byte.MaxValue) return;
+            if (on && (!a.countermeasureManager.activeIndex.HasValue || a.countermeasureManager.activeIndex == byte.MaxValue)) return;
             a.Countermeasures(on, a.countermeasureManager.activeIndex);
         }
 
@@ -315,7 +315,7 @@ namespace WingCommand
         {
             int n = 0;
             foreach (WingMember m in Members)
-                if (!m.Released && m.Alive && !m.OnGround && m.Recovery == null && m.Settle == null && PairOf(m) == 1) n++;
+                if (!m.Released && m.Alive && !m.OnGround && m.Recovery == null && m.Settle == null && !IsAwacs(m) && PairOf(m) == 1) n++;
             return n;
         }
 
@@ -377,6 +377,7 @@ namespace WingCommand
             Unit best = null;
             WeaponStation bestStation = null;
             float bestScore = 0f;
+            bool bestWaiting = false;
             foreach (KeyValuePair<PersistentID, TrackingInfo> pair in a.NetworkHQ.trackingDatabase)
             {
                 TrackingInfo tracking = pair.Value;
@@ -392,7 +393,7 @@ namespace WingCommand
                 {
                     WeaponStation w = stations[s];
                     if (!UsableBy(self, doctrine, w)) continue;
-                    OpportunityThreat ot = CombatAI.AnalyzeTarget(w, a, tracking, 0f, range, 100f);
+                    OpportunityThreat ot = CombatAI.AnalyzeTarget(w, a, tracking, out bool waiting, 0f, range, 100f);
                     if (ot.opportunity <= 0f) continue;
                     int capacity = u is Missile ? 1 : System.Math.Max(1, System.Math.Min(4, (int)System.Math.Ceiling(w.WeaponInfo.CalcAttacksNeeded(u))));
                     float score = TargetSpread.Score(ot.opportunity, ot.threat, range, w.WeaponInfo.targetRequirements.maxRange, committed, players, capacity);
@@ -400,11 +401,12 @@ namespace WingCommand
                     bestScore = score;
                     best = u;
                     bestStation = w;
+                    bestWaiting = waiting;
                 }
             }
             for (int i = 0; i < others; i++) othersTargets[i] = null;
             if (best == null || (ReferenceEquals(best, result.target) && ReferenceEquals(bestStation, result.chosenWeaponStation))) return;
-            result = new CombatAI.TargetSearchResults(best, bestStation, result.opportunity, result.outOfAmmo);
+            result = new CombatAI.TargetSearchResults(best, bestStation, result.opportunity, result.outOfAmmo, bestWaiting);
         }
 
         /// <summary>How long an ECM order jams.</summary>
@@ -426,7 +428,7 @@ namespace WingCommand
             foreach (WingMember m in Members)
             {
                 if (m.Released || !m.Alive || m.OnGround || (who != null && !who(m)) || !m.Jammer.HasJammer(m.Aircraft)) continue;
-                m.JamUntil = started ? missionTime + EcmSeconds : float.NaN;
+                m.JamUntil = started ? (IsAwacs(m) ? float.PositiveInfinity : missionTime + EcmSeconds) : float.NaN;
             }
             Plugin.Logger.LogInfo($"[Wing] ECM {(started ? "on" : "off")} for {capable} aircraft");
             return capable;
@@ -545,7 +547,7 @@ namespace WingCommand
             int n = 0;
             foreach (WingMember m in Members)
             {
-                if (m.Released || m.OnGround || m.Recovery != null || m.Settle != null || !m.Alive) continue;
+                if (m.Released || m.OnGround || m.Recovery != null || m.Settle != null || !m.Alive || IsAwacs(m)) continue;
                 if (who != null && !who(m)) continue;
                 m.AssignedTarget = null;
                 m.Pilot.SetPrimaryTarget(null);
@@ -582,7 +584,7 @@ namespace WingCommand
             {
                 if (m.Released || !m.Alive || (who != null && !who(m))) continue;
                 string s = m.OnGround ? "on the ground" : m.Recovery != null ? "going home" : m.Settle != null ? "landing at its point"
-                    : "cannot enter combat";
+                    : IsAwacs(m) ? "on AWACS duty (Form Up first)" : "cannot enter combat";
                 why = (why == null ? "" : why + ", ") + "#" + m.Number + " " + s;
             }
             return why ?? "no wingman in the scope";
@@ -772,7 +774,7 @@ namespace WingCommand
             WingDoctrine d = DoctrineFor(m);
             if (!WeaponsFilter.AllowsTarget(d.Weapons, IsAir(t))) return false;
             foreach (WeaponStation w in a.weaponStations)
-                if (UsableBy(m, d, w) && CombatAI.AnalyzeTarget(w, a, tracking, 0f, -1f, 100f).opportunity > 0f) return true;
+                if (UsableBy(m, d, w) && CombatAI.AnalyzeTarget(w, a, tracking, out _, 0f, -1f, 100f).opportunity > 0f) return true;
             return false;
         }
 

@@ -11,6 +11,7 @@ namespace WingCommand
 
         public float InnerRadiusPixels { get; }
         public float OuterRadiusPixels => InnerRadiusPixels + StrokePixels;
+        public float StatusOffsetPixels => OuterRadiusPixels + 11f;
         public float CommandHalfExtentPixels => OuterRadiusPixels + 3f;
 
         private WingMapBadgeGeometry(float innerRadiusPixels)

@@ -96,6 +96,56 @@ namespace WingCommand.PureTests
             Assert.Equal(1, twos);
             Assert.Equal(2, legs[0].Number);               // the lead's leg keeps it, with the ETA
             Assert.False(float.IsNaN(legs[0].Eta));
+            Assert.True(legs[0].Active);
+            Assert.False(legs[1].Active);
+        }
+
+        [Fact]
+        public void MarksActiveLegAndGuardRings()
+        {
+            WingTask route = WingTask.Route(Waypoint.At(0f, 10000f), Waypoint.At(0f, 20000f));
+            RouteView.Task(route, 0, Vec3.Zero, 200f, legs, rings);
+            Assert.Equal(2, legs.Count);
+            Assert.True(legs[0].Active);
+            Assert.False(legs[1].Active);
+
+            legs.Clear();
+            rings.Clear();
+            Waypoint orb = Waypoint.At(0f, 30000f);
+            orb.Action = ArrivalAction.Orbit;
+            RouteView.Task(WingTask.Move(orb), 0, Vec3.Zero, 200f, legs, rings);
+            Assert.Single(rings);
+            Assert.False(rings[0].Guard);
+
+            legs.Clear();
+            rings.Clear();
+            WingTask cap = WingTask.Orbit(Waypoint.At(10000f, 10000f));
+            cap.GuardRadius = 15000f;
+            cap.Center = Waypoint.At(10000f, 10000f);
+            RouteView.Task(cap, 0, Vec3.Zero, 200f, legs, rings);
+            Assert.Contains(rings, r => r.Guard);
+            Assert.Contains(rings, r => !r.Guard);
+        }
+
+        [Fact]
+        public void AwacsCustomOrbitRadiusDrawsLabelledRingAndSuppressesPerimeterLeg()
+        {
+            WingTask awacs = WingTask.AwacsOrbit(Waypoint.At(0f, 0f), orbitRadius: 10000f);
+            awacs.Altitude = 4500f;
+            RouteView.Task(awacs, 0, new Vec3(10200f, 4500f, 0f), 180f, legs, rings);
+            Assert.Single(rings);
+            Assert.True(rings[0].Awacs);
+            Assert.Equal(10000f, rings[0].Radius, 1);
+            Assert.Contains("AWACS · R 10.0 KM", rings[0].Label);
+            Assert.Contains("4.5k", rings[0].Label);
+            Assert.Empty(legs);
+
+            legs.Clear();
+            rings.Clear();
+            RouteView.Task(awacs, 0, new Vec3(20000f, 4500f, 0f), 180f, legs, rings);
+            Assert.Single(rings);
+            Assert.Single(legs);
+            Assert.Equal(1, legs[0].Number);
         }
     }
 }

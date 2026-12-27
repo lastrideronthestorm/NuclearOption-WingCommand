@@ -20,9 +20,11 @@ namespace WingCommand
         private readonly List<AvKit.PopupEntry> popupEntries = new List<AvKit.PopupEntry>(3);
         private RectTransform page;
         private AvKit.Popup popup;
-        private AvButton profileButton;
-        private SegmentRow targets, reach, weapons, radar, fallBack, winchester, bingo, power, radio, contacts;
-        private string profileShown;
+        private AvButton profileButton, wheelKeyBindBtn, wheelKeyClearBtn, wheelBindBtn, wheelClearBtn, squadronClearBtn;
+        private WmcNameField squadronField;
+        private TMPro.TMP_Text wheelKeyText, wheelBindingText;
+        private SegmentRow targets, reach, weapons, radar, fallBack, winchester, bingo, power, awacsOrbit, radio, contacts, wheelInput, wheelMode;
+        private string profileShown, wheelKeyShown, wheelBindingShown;
         private WmcContext last;
 
         public WmcOptions(Dictionary<string, AvButton> controls)
@@ -95,6 +97,14 @@ namespace WingCommand
             power = Row(s, ref y, w, "POWER", new[] { "BUSTER", "GATE" },
                 new[] { "Full power, no afterburner.", "Afterburner allowed." }, "opt.power.", new[] { "buster", "gate" },
                 i => WmcUi.Order(last, () => WingCommands.Afterburner(i == 1)));
+            awacsOrbit = Row(s, ref y, w, "AWACS ORBIT", AwacsRules.OrbitPresetLabels,
+                new[]
+                {
+                    "Tight 2 km AWACS orbit radius.",
+                    "Standard 5 km AWACS orbit radius (default).",
+                    "Wide 10 km AWACS standoff orbit radius.",
+                    "Large 18 km AWACS standoff orbit radius.",
+                }, "opt.awacs.orbit.", new[] { "2km", "5km", "10km", "18km" }, PickAwacsOrbit);
 
             Section(s, ref y, w, "RADIO");
             radio = Row(s, ref y, w, "CALLS", new[] { "OFF", "ESSENTIAL", "FULL" },
@@ -108,6 +118,60 @@ namespace WingCommand
                     "Wingmen call new enemy aircraft within 40 km with bearing, range, altitude and aspect.",
                     "No contact calls (SCOUT still reports ground contacts).",
                 }, "opt.contacts.", new[] { "call", "quiet" }, PickContacts);
+
+            Section(s, ref y, w, "SQUADRON");
+            AvStyled.Label(s, new Rect(0f, y, KeyWidth, ToggleH), "NAME", "metric-key");
+            const float sqClearW = 58f;
+            float sqFieldW = w - KeyWidth - sqClearW - 4f;
+            squadronField = WmcNameField.Build(s, new Rect(KeyWidth, y, sqFieldW, ToggleH), SquadronIdentity.MaxLength,
+                CommitSquadron, "Optional squadron name (e.g. Moon -> Moon Squadron, Moon 2, map badge M2). Saved across missions until changed.", "E.G. MOON");
+            squadronField.EditingId = "squadron";
+            squadronClearBtn = AvStyled.Button(s, new Rect(KeyWidth + sqFieldW + 4f, y, sqClearW, ToggleH), "CLEAR", "btn", ClearSquadron);
+            squadronClearBtn.WithTooltip("Clear the custom squadron name and return to default WNG / A2 labels.");
+            WmcVanillaTheme.ApplyButton(squadronClearBtn, WmcBtnTone.Quiet);
+            ids["opt.squadron.clear"] = squadronClearBtn;
+            y -= Pitch;
+
+            Section(s, ref y, w, "COMMAND WHEEL");
+            AvStyled.Label(s, new Rect(0f, y, KeyWidth, ToggleH), "KEY", "metric-key");
+            float bindW = 86f, clearW = 58f;
+            float readW = w - KeyWidth - bindW - clearW - 8f;
+            wheelKeyText = WmcKit.Text(s, new Rect(KeyWidth, y, readW, ToggleH), "row-sub");
+            wheelKeyBindBtn = AvStyled.Button(s, new Rect(KeyWidth + readW + 4f, y, bindW, ToggleH), "BIND KEY", "btn",
+                () => WingCommandWheel.BeginKeyCapture());
+            wheelKeyBindBtn.WithTooltip("Press any keyboard key to open the 5-command wheel (Esc cancels). Saved across restarts.");
+            WmcVanillaTheme.ApplyButton(wheelKeyBindBtn, WmcBtnTone.Primary);
+            ids["opt.wheel.bindkey"] = wheelKeyBindBtn;
+            wheelKeyClearBtn = AvStyled.Button(s, new Rect(KeyWidth + readW + bindW + 8f, y, clearW, ToggleH), "CLEAR", "btn", ClearWheelKey);
+            wheelKeyClearBtn.WithTooltip("Unbind the keyboard key for the 5-command wheel.");
+            WmcVanillaTheme.ApplyButton(wheelKeyClearBtn, WmcBtnTone.Quiet);
+            ids["opt.wheel.clearkey"] = wheelKeyClearBtn;
+            y -= Pitch;
+            AvStyled.Label(s, new Rect(0f, y, KeyWidth, ToggleH), "STICK", "metric-key");
+            wheelBindingText = WmcKit.Text(s, new Rect(KeyWidth, y, readW, ToggleH), "row-sub");
+            wheelBindBtn = AvStyled.Button(s, new Rect(KeyWidth + readW + 4f, y, bindW, ToggleH), "BIND STICK", "btn",
+                () => WingCommandWheel.BeginStickCapture());
+            wheelBindBtn.WithTooltip("Press any flight stick / HOTAS button to bind the 5-command wheel (Esc cancels). Saved across restarts.");
+            WmcVanillaTheme.ApplyButton(wheelBindBtn, WmcBtnTone.Primary);
+            ids["opt.wheel.bind"] = wheelBindBtn;
+            wheelClearBtn = AvStyled.Button(s, new Rect(KeyWidth + readW + bindW + 8f, y, clearW, ToggleH), "CLEAR", "btn", ClearWheelStick);
+            wheelClearBtn.WithTooltip("Clear the flight stick binding for the 5-command wheel.");
+            WmcVanillaTheme.ApplyButton(wheelClearBtn, WmcBtnTone.Quiet);
+            ids["opt.wheel.clear"] = wheelClearBtn;
+            y -= Pitch;
+            wheelInput = Row(s, ref y, w, "WHEEL INPUT", new[] { "AUTO", "HAT", "STICK" },
+                new[]
+                {
+                    "Vanilla Radial Menu Up/Down/Left/Right bindings, HAT switch, or mouse pointer.",
+                    "Vanilla Radial Menu Up/Down/Left/Right bindings or HAT switch only (ignores stick/mouse).",
+                    "Main flight stick X/Y deflection, vanilla Radial Menu bindings, HAT, or mouse.",
+                }, "opt.wheel.input.", new[] { "auto", "hat", "stick" }, PickWheelInput);
+            wheelMode = Row(s, ref y, w, "OPEN MODE", new[] { "HOLD", "TOGGLE" },
+                new[]
+                {
+                    "Hold button to show wheel, release to confirm hovered command.",
+                    "Tap button to toggle open; tap again, click, or press 1-5 to confirm.",
+                }, "opt.wheel.mode.", new[] { "hold", "toggle" }, PickWheelMode);
             scroll.SetContentHeight(-y + 4f);
             popup = new AvKit.Popup(page, shellBody.width);
         }
@@ -158,8 +222,44 @@ namespace WingCommand
             bingo.SetEnabled(host, cannot);
             power.Set(c.Wing != null && !c.Client ? (c.Wing.AfterburnerAllowed ? 1 : 0) : -1);
             power.SetEnabled(host, cannot);
+            awacsOrbit.Set(AwacsRules.PresetIndex(cfg.AwacsOrbitRadius.Value));
+            awacsOrbit.SetEnabled(host, cannot);
             radio.Set((int)cfg.Radio.Value);
             contacts.Set(cfg.ContactCalls.Value ? 0 : 1);
+            string sqName = cfg.SquadronName.Value ?? "";
+            squadronField?.SetText(sqName);
+            if (squadronClearBtn != null) squadronClearBtn.SetEnabled(!string.IsNullOrWhiteSpace(sqName));
+            bool capturingKey = WingCommandWheel.CapturingKey;
+            BepInEx.Configuration.KeyboardShortcut keyBind = cfg.KeyCommandWheel.Value;
+            bool keyUnbound = keyBind.MainKey == KeyCode.None;
+            string keyShown = capturingKey ? "PRESS KEY (ESC CANCEL)..." : keyUnbound ? "UNBOUND" : keyBind.ToString().ToUpperInvariant();
+            if (keyShown != wheelKeyShown)
+            {
+                wheelKeyShown = keyShown;
+                WmcKit.Set(wheelKeyText, keyShown);
+                if (wheelKeyText != null)
+                    wheelKeyText.color = capturingKey ? WmcVanillaTheme.Warning : keyUnbound ? WmcVanillaTheme.TextMuted : WmcVanillaTheme.TextAccent;
+                wheelKeyBindBtn?.SetText(capturingKey ? "CANCEL" : "BIND KEY");
+            }
+            if (wheelKeyBindBtn != null)
+                wheelKeyBindBtn.SetAction(capturingKey ? (System.Action)WingCommandWheel.CancelKeyCapture : WingCommandWheel.BeginKeyCapture);
+            if (wheelKeyClearBtn != null) wheelKeyClearBtn.SetEnabled(!capturingKey && !keyUnbound);
+            bool capturing = WingCommandWheel.CapturingStick;
+            string bound = cfg.HotasCommandWheel.Value;
+            string shown = capturing ? "PRESS STICK BTN (ESC CANCEL)..." : string.IsNullOrWhiteSpace(bound) ? "UNBOUND" : bound;
+            if (shown != wheelBindingShown)
+            {
+                wheelBindingShown = shown;
+                WmcKit.Set(wheelBindingText, shown);
+                if (wheelBindingText != null)
+                    wheelBindingText.color = capturing ? WmcVanillaTheme.Warning : string.IsNullOrWhiteSpace(bound) ? WmcVanillaTheme.TextMuted : WmcVanillaTheme.TextAccent;
+                wheelBindBtn?.SetText(capturing ? "CANCEL" : "BIND STICK");
+            }
+            if (wheelBindBtn != null)
+                wheelBindBtn.SetAction(capturing ? (System.Action)WingCommandWheel.CancelStickCapture : WingCommandWheel.BeginStickCapture);
+            if (wheelClearBtn != null) wheelClearBtn.SetEnabled(!capturing && !string.IsNullOrWhiteSpace(bound));
+            wheelInput.Set((int)cfg.WheelStickSelect.Value);
+            wheelMode.Set(cfg.WheelHoldToOpen.Value ? 0 : 1);
         }
 
         private static void Doctrine(SegmentRow row, WmcContext c, DoctrineAxis axis, bool host, string cannot)
@@ -184,6 +284,12 @@ namespace WingCommand
                 popupEntries.Add(new AvKit.PopupEntry(d.PatternName, null, d.PatternName == current));
             popup.Show(WmcKit.RectIn(page, (RectTransform)profileButton.transform), popupEntries,
                 i => WmcUi.Order(last, () => WingOrders.Run(new WingOrder { Kind = OrderKind.SetDoctrine, Text = Profiles[i].ToString(), Scope = last.Scope })));
+            Transform popupTransform = page.Find("AvPopup");
+            if (popupTransform != null)
+            {
+                WmcKit.FitAll(popupTransform as RectTransform);
+                WmcVanillaTheme.SkinPopup(popupTransform.gameObject);
+            }
         }
 
         /// <summary>One setting at the scope's level (spec WMC rebuild R3): the rest of each aircraft's doctrine stays.</summary>
@@ -200,6 +306,16 @@ namespace WingCommand
 
         private void PickBingo(int i) => WmcUi.Order(last, () => Plugin.Settings.AfterBingo.Value = (BingoAction)i);
 
+        private void PickAwacsOrbit(int i)
+        {
+            if (Plugin.Settings == null) return;
+            float r = AwacsRules.OrbitPresets[i];
+            Plugin.Settings.AwacsOrbitRadius.Value = r;
+            Plugin.Instance?.Config.Save();
+            last?.Wing?.SetAwacsOrbitRadius(r);
+            WingToast.Show("AWACS orbit size: " + AwacsRules.OrbitLabel(r));
+        }
+
         // The radio is this player's own: no host needed.
         private void PickRadio(int i)
         {
@@ -209,6 +325,54 @@ namespace WingCommand
         private void PickContacts(int i)
         {
             if (Plugin.Settings != null) Plugin.Settings.ContactCalls.Value = i == 0;
+        }
+
+        private void CommitSquadron(string _, string raw)
+        {
+            if (Plugin.Settings == null) return;
+            string clean = SquadronIdentity.Sanitize(raw);
+            string current = Plugin.Settings.SquadronName.Value ?? "";
+            if (string.Equals(clean, current, System.StringComparison.Ordinal)) return;
+            Plugin.Settings.SquadronName.Value = clean;
+            Plugin.Instance?.Config.Save();
+            squadronField?.SetText(clean);
+            WingMarkers.RefreshNow();
+            WingToast.Show(clean.Length > 0
+                ? "Squadron named " + SquadronIdentity.SquadronTitle(clean)
+                : "Squadron name cleared");
+            WmcPanel.Instance?.Refresh();
+        }
+
+        private void ClearSquadron() => CommitSquadron("squadron", "");
+
+        private void ClearWheelKey()
+        {
+            if (Plugin.Settings == null) return;
+            Plugin.Settings.KeyCommandWheel.Value = BepInEx.Configuration.KeyboardShortcut.Empty;
+            Plugin.Settings.SaveWheelBindings();
+            WingToast.Show("Command wheel key binding cleared");
+        }
+
+        private void ClearWheelStick()
+        {
+            if (Plugin.Settings == null) return;
+            Plugin.Settings.HotasCommandWheel.Value = "";
+            Plugin.Settings.SaveWheelBindings();
+            WingToast.Show("Command wheel stick binding cleared");
+        }
+
+        private void PickWheelInput(int i)
+        {
+            if (Plugin.Settings == null) return;
+            Plugin.Settings.WheelStickSelect.Value = (WheelStickInput)i;
+            Plugin.Settings.SaveWheelBindings();
+        }
+
+        private void PickWheelMode(int i)
+        {
+            if (Plugin.Settings == null) return;
+            Plugin.Settings.WheelHoldToOpen.Value = i == 0;
+            Plugin.Settings.SaveWheelBindings();
         }
     }
 }

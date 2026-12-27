@@ -17,6 +17,7 @@ namespace WingCommand.FlightSim
         public readonly FixedWingPlant[] Plants;
         public readonly FormationPilot[] Pilots;
         public readonly FormationWing Wing;
+        public readonly bool[] Grounded;
         public readonly WingEventRing Events = new WingEventRing();
         public readonly AirframeProfile Profile = SimProfiles.GenericFighter();
         public Func<float, float, float> Terrain;
@@ -37,6 +38,7 @@ namespace WingCommand.FlightSim
             int n = starts.Length;
             Plants = new FixedWingPlant[n];
             Pilots = new FormationPilot[n];
+            Grounded = new bool[n];
             inputs = new WingMemberInput[n];
             states = new AircraftState[n];
             for (int i = 0; i < n; i++)
@@ -88,6 +90,7 @@ namespace WingCommand.FlightSim
                     HasNearFloor = Terrain != null,
                     Role = Pilots[i].Roles.Current,
                     Id = i,
+                    Grounded = Grounded[i],
                 };
             }
             AnchorSample anchor = Anchor != null ? Anchor() : Leader.Sample();
@@ -96,6 +99,7 @@ namespace WingCommand.FlightSim
                 : Wing.Update(anchor, inputs, Plants.Length, floor, Clearance, Profile.MaxRadius, Dt);
             for (int i = 0; i < Plants.Length; i++)
             {
+                if (Grounded[i]) continue;
                 ControlOutput o = Pilots[i].Step(frame, states[i], Profile, Time, Dt, Events);
                 Plants[i].Step(new PlantInput(o.Pitch, o.Roll, o.Throttle), Dt);
             }
@@ -115,8 +119,10 @@ namespace WingCommand.FlightSim
             float min = float.MaxValue;
             for (int i = 0; i < Plants.Length; i++)
             {
+                if (Grounded[i]) continue;
                 if (withLeader) min = Math.Min(min, (Plants[i].Position - Leader.Position).Length);
-                for (int j = i + 1; j < Plants.Length; j++) min = Math.Min(min, (Plants[i].Position - Plants[j].Position).Length);
+                for (int j = i + 1; j < Plants.Length; j++)
+                    if (!Grounded[j]) min = Math.Min(min, (Plants[i].Position - Plants[j].Position).Length);
             }
             return min;
         }
@@ -128,7 +134,8 @@ namespace WingCommand.FlightSim
         {
             if (Terrain == null) return float.NaN;
             float raw = Probe(Leader.Position, Leader.Velocity);
-            for (int i = 0; i < Plants.Length; i++) raw = Math.Max(raw, Probe(Plants[i].Position, Plants[i].Velocity));
+            for (int i = 0; i < Plants.Length; i++)
+                if (!Grounded[i]) raw = Math.Max(raw, Probe(Plants[i].Position, Plants[i].Velocity));
             return floor.Update(raw, Dt);
         }
 

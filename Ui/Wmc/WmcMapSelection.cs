@@ -6,12 +6,16 @@ using UnityEngine;
 
 namespace WingCommand
 {
-    /// <summary>Selecting wingmen on the map (spec WMC program §5): while the WMC panel is open, a click on a wing member's
-    /// icon selects it for WMC (shift adds or removes) instead of the game's own selection; every other icon keeps the
-    /// game's click (targets, and friendlies to recruit).</summary>
+    /// <summary>Selecting wingmen on the map (spec WMC program §5): while the WMC panel is open, clicking a wing
+    /// member's icon updates WMC's scope (shift toggles) and still lets Nuclear Option select/highlight the unit like
+    /// any vanilla target so it can be tracked on the HUD and map; Shift+clicking a wing member off cleanly deselects
+    /// it on both HUD and map.</summary>
     internal static class WmcMapSelection
     {
-        /// <summary>True when WMC took the click (the game's click is skipped).</summary>
+        private static readonly AccessTools.FieldRef<MapIcon, bool> nativeSelected =
+            AccessTools.FieldRefAccess<MapIcon, bool>("isSelected");
+
+        /// <summary>True when WMC suppresses the game's click handler.</summary>
         public static bool Take(UnitMapIcon icon, MapIcon.ClickSource source)
         {
             WmcPanel panel = WmcPanel.Instance;
@@ -27,11 +31,26 @@ namespace WingCommand
             if (MapSelectionPolicy.DeferToMouseClick(source == MapIcon.ClickSource.Controller, mouse, overIcon)) return true;
             WmcContext c = panel.Context;
             uint id = a.persistentID.Id;
-            if (Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift)) c.Selection.Toggle(id);
+            bool shift = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
+            if (shift) c.Selection.Toggle(id);
             else c.Selection.SelectOnly(id);
             c.Rescope();
             panel.Refresh();
-            return true;
+
+            if (shift && nativeSelected(icon))
+            {
+                if (!c.Selection.Contains(id))
+                {
+                    CombatHUD hud = SceneSingleton<CombatHUD>.i;
+                    if (hud != null && hud.aircraft != null && !hud.aircraft.disabled)
+                        hud.DeSelectUnit(a);
+                    else
+                        SceneSingleton<DynamicMap>.i?.DeselectIcon(a);
+                }
+                // Suppress vanilla <ClickIcon>g__Deselect, which skips CombatHUD.DeSelectUnit while flying.
+                return true;
+            }
+            return false;
         }
 
         [HarmonyPatch(typeof(UnitMapIcon), nameof(UnitMapIcon.ClickIcon))]

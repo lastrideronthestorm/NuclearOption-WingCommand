@@ -68,7 +68,7 @@ namespace WingCommand
                 Quaternion r = turn * rb.rotation;
                 rb.position = p;
                 rb.rotation = r;
-                rb.velocity = Vector3.zero;
+                rb.linearVelocity = Vector3.zero;
                 rb.angularVelocity = Vector3.zero;
                 // An unparented part's transform goes with its body now (the joints are solved from both).
                 if (!rb.transform.IsChildOf(root)) rb.transform.SetPositionAndRotation(p, r);
@@ -104,7 +104,7 @@ namespace WingCommand
                 if (a == null) yield break;
                 Rigidbody rb = a.rb;
                 Plugin.LogVerbose($"[Ground] after relocation +{frame} frames: {(a.transform.position - target).magnitude:0.0} m from where it was put, " +
-                                      $"v {(rb != null ? rb.velocity.magnitude : 0f):0.0} m/s, w {(rb != null ? rb.angularVelocity.magnitude : 0f):0.00} rad/s, " +
+                                      $"v {(rb != null ? rb.linearVelocity.magnitude : 0f):0.0} m/s, w {(rb != null ? rb.angularVelocity.magnitude : 0f):0.00} rad/s, " +
                                       $"pitch {-a.transform.eulerAngles.x:0.0}, radar {a.radarAlt:0.0}, disabled {a.disabled}");
                 if (a.disabled) yield break;
             }

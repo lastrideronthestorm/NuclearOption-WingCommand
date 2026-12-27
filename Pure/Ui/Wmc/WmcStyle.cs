@@ -20,6 +20,7 @@ namespace WingCommand
                 case "TRAIL": return "ready";
                 case "GROUND":
                 case "LANDED": return "locked";
+                case "AWACS": return "info";
                 default: return "info";
             }
         }

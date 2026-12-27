@@ -356,5 +356,19 @@ namespace WingCommand.PureTests
             }
             else Assert.Equal(0f, a.Nz, 2);
         }
+
+        [Fact]
+        public void DescendingTurnPastBankCeilingKeepsTurnLoadFactorWithoutClimbing()
+        {
+            var chain = new ConstraintChain();
+            var report = new BindingReport();
+            var a = new AttitudeCommand { BankDeg = 90f, Nz = 4f };
+            float ceiling = ConstraintChain.BankFloorDeg + ConstraintChain.BankRangeDeg * 0.78f;
+            chain.ApplyAttitude(ref a, At(3000f, speed: 320f, bank: 45f), Floor(float.NaN, aggression: 0.78f), Fighter, Dt, ref report);
+            Assert.Equal(ceiling, a.BankDeg, 2);
+            Assert.True(a.Nz >= 1.5f, $"expected Nz >= 1.5 in descending turn, got {a.Nz:0.00}");
+            float vertical = a.Nz * (float)Math.Cos(a.BankDeg * Scalar.Deg2Rad);
+            Assert.True(vertical <= 0.26f, $"expected vertical lift <= 0.26 g, got {vertical:0.00}");
+        }
     }
 }

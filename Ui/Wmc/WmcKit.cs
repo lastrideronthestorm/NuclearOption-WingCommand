@@ -72,7 +72,7 @@ namespace WingCommand
             foreach (TMP_Text t in root.GetComponentsInChildren<TMP_Text>(true))
             {
                 if (t.GetComponentInParent<TMP_InputField>(true) != null) continue;
-                if (t.overflowMode == TextOverflowModes.Ellipsis || (!t.enableWordWrapping && t.overflowMode == TextOverflowModes.Truncate))
+                if (t.overflowMode == TextOverflowModes.Ellipsis || (t.textWrappingMode == TextWrappingModes.NoWrap && t.overflowMode == TextOverflowModes.Truncate))
                     t.overflowMode = TextOverflowModes.Overflow;
                 if (t.enableAutoSizing) continue;
                 t.fontSizeMax = t.fontSize;
@@ -90,7 +90,7 @@ namespace WingCommand
             int n = 0;
             foreach (TMP_Text t in root.GetComponentsInChildren<TMP_Text>(false))
             {
-                if (string.IsNullOrEmpty(t.text) || t.enableWordWrapping) continue;
+                if (string.IsNullOrEmpty(t.text) || t.textWrappingMode != TextWrappingModes.NoWrap) continue;
                 float width = t.rectTransform.rect.width;
                 if (width <= 1f) continue;
                 float scale = t.enableAutoSizing && t.fontSizeMax > 0f ? t.fontSizeMin / t.fontSizeMax : 1f;
@@ -120,7 +120,7 @@ namespace WingCommand
         {
             TMP_Text t = AvStyled.Label(parent, r, "", classes, align: align);
             // A wrapped style (row-sub, hint) comes top-aligned and truncating: one line, on the midline, never cut.
-            t.enableWordWrapping = false;
+            t.textWrappingMode = TextWrappingModes.NoWrap;
             t.overflowMode = TextOverflowModes.Overflow;
             if (align == null) t.alignment = TextAlignmentOptions.MidlineLeft;
             return t;

@@ -3,8 +3,8 @@
 # ✈ WING COMMAND
 ### Tactical AI wing control for Nuclear Option
 
-[![Release](https://img.shields.io/badge/release-1.0.0-blue?style=for-the-badge)](https://github.com/GrabowMar/NuclearOption-WingCommand/releases)
-[![Game](https://img.shields.io/badge/Nuclear%20Option-0.34.2-orange?style=for-the-badge)](https://store.steampowered.com/app/2247020/Nuclear_Option/)
+[![Release](https://img.shields.io/badge/release-1.0.1-blue?style=for-the-badge)](https://github.com/GrabowMar/NuclearOption-WingCommand/releases)
+[![Game](https://img.shields.io/badge/Nuclear%20Option-0.35-orange?style=for-the-badge)](https://store.steampowered.com/app/2247020/Nuclear_Option/)
 [![BepInEx](https://img.shields.io/badge/BepInEx-5.4.23%2B-lightgrey?style=for-the-badge)](https://github.com/BepInEx/BepInEx/releases)
 [![License](https://img.shields.io/badge/license-MIT-green?style=for-the-badge)](LICENSE)
 
@@ -29,7 +29,11 @@
 Wing Command turns your wing into a squadron. It works independently of Boscali Summer;
 when both are installed, Boscali handles the MFD layout.
 
-- 🎯 **Tactical control** — select wingmen on the map, build a scope, issue scoped orders
+- 🎯 **Tactical control** — select wingmen on the map (or in the 3-tab WMC), view live projected pathing, build a scope, issue scoped orders
+- 📡 **AWACS station** — assign dedicated radome/radar aircraft to non-combat AWACS orbits with selectable orbit size (`1.5–25 km`), forced-on radar, continuous ECM, and radio call priority
+- 🎡 **5-command wheel** — vanilla-styled quick radial wheel (FORM UP · ATTACK TARGET · ENGAGE · ORBIT HERE · RTB) with persistent keyboard and flight-stick bindings
+- 🧭 **Integrated 3D HUD & compass** — collimated cockpit wing status strip and wingman direction ticks on the compass tape
+- 🏷️ **Squadron identity** — custom squadron callsign (e.g. `Moon` → `Moon 2`, map badge `M2`), saved across missions and restarts, plus selectable wingman targets with callsigns
 - 🛩️ **Formation flying** — procedural rejoin for fixed-wing, helicopters and tiltwings, across
   about twenty shapes in four families
 - 🛬 **Full ground ops** — hangar and service-point spawns, taxi, take-off, landing through the
@@ -78,7 +82,7 @@ when both are installed, Boscali handles the MFD layout.
    Nuclear Option/BepInEx/plugins/WingCommand/WingCommand.dll
    ```
 
-3. Launch and check `BepInEx/LogOutput.log` for `Wing Command 1.0.0 loaded.` — if it's missing, see [Troubleshooting](#-troubleshooting).
+3. Launch and check `BepInEx/LogOutput.log` for `Wing Command 1.0.1 loaded.` — if it's missing, see [Troubleshooting](#-troubleshooting).
 
 > [!WARNING]
 > Keep the DLL only in `plugins/WingCommand/`. A stray copy in `plugins/` can load the wrong build.
@@ -104,7 +108,17 @@ Fixed-wing and rotary can't share a formation; the shop and recruit lists filter
 
 ## 🕹️ Command interfaces
 
-**Radial** — fast, mostly whole-wing.
+**5-Command Wheel** — instant cockpit access to **Form Up**, **Attack Target**, **Engage**,
+**Orbit Here**, and **RTB** in a wheel positioned and styled to match Nuclear Option's vanilla
+radial menu:
+
+- Navigate with the vanilla **Radial Menu Up/Down/Left/Right** bindings, a joystick **HAT**,
+  optional main **stick X/Y**, **mouse pointer**, or keys **1–5**.
+- Bind both keyboard (`Keys/CommandWheel`, default `` ` ``) and flight-stick/HOTAS open buttons
+  in **WMC → PLAN → OPTIONS** or ConfigurationManager (**F1**). Bindings and mode (`HOLD` or
+  `TOGGLE`) are saved across restarts in `BepInEx/config/WingCommand/v1/wheel.user.json`.
+
+**Radial** — fast, mostly whole-wing (with the same 5 basic commands on its first page).
 
 ```text
 Wing Command
@@ -180,7 +194,7 @@ pinned to the floor shows the quote and **REQUISITION · <price>**.
 
 **LOADOUT** — a build card, airframe tiles, a template bar (NEW · COPY · DELETE, two-press), a
 HARDPOINTS table (one row per station, CLEAR empties it, a store popup beside each row), and a
-LIVERY pinned per airframe that new spawns wear.
+LIVERY selector for the airframe default and individual pilots.
 
 **SQUADRON** — pilots, in three sub-pages:
 - **ROSTER** — the mission's pilots in join order with one status word each, a dossier
@@ -204,6 +218,7 @@ The order grid's cells and REACT's maneuvers, in their own words:
 | **SWEEP** (SCOUT for helicopters) | Right-click the map: loop round a 12 km area and fight hostile aircraft found there; right-drag sets the radius. Helicopters fly a low route 20 km ahead, reporting contacts |
 | **MOVE** | Right-click the map: fly there, then orbit |
 | **ORBIT** | Right-click the map: orbit there |
+| **AWACS** | Right-click or right-drag the map: detach radome/radar aircraft to a high non-combat AWACS orbit (`1.5–25 km` radius, forced-on radar, continuous ECM, Bogey Dope & contact-call priority). Presets (`2 / 5 / 10 / 18 KM`) are selectable in `OPTIONS`, `MORE ›`, and the armed cue pill; changing a preset resizes active AWACS orbits live. Wing-wide `FORM UP` keeps AWACS on station |
 | **CAP** | Right-click the map: orbit there and fight hostile aircraft entering 8 km of it; right-drag sets the radius |
 | **HOLD** | Right-click the map: hold there |
 | **DISENGAGE** | Stop fighting and rejoin |
@@ -282,8 +297,12 @@ yourself).
 2. **NEW** a template, or **COPY** the current one; **DELETE** removes it (two-press).
 3. In the HARDPOINTS table, pick a station's row to open a store popup, or **CLEAR** to empty
    it. Paired pylons move together; an incompatible fit shows BLOCKED.
-4. Pin a **LIVERY** for the airframe — the built-in set, an app-data skin, or a Workshop item —
-   that new spawns of it wear.
+4. In **LIVERY**, choose **ALL PILOTS** or a callsign with the left arrows. Use the right
+   arrows to pick a built-in, app-data or Workshop skin. **DEFAULT** follows the shared
+   choice. **STANDARD** lets the faction choose. The host can change an active wingman's
+   paint here too. Choices are saved by callsign and airframe across weapon templates.
+   If a skin is unavailable, the next available default applies. Either arrow clears the
+   unavailable choice.
 
 Templates apply when an aircraft is created; existing AI keeps its equipment. Deleting a
 template leaves airborne aircraft untouched. Loadouts do not change the purchase price.
@@ -379,6 +398,12 @@ and as host; controlled by `Squadron/TakeoverOnDeath`. Normal respawn remains av
 
 ## 🗺️ HUD and map
 
+- **Integrated 3D Physical HUD & compass markers:** Wing status renders on Nuclear Option 0.35's collimated HUD overlay with semantic vector glyphs, visor docking, calm auto-dimming in steady formation, and direction ticks on the HUD compass tape (`Hud/CompassMarkers`).
+- **Custom squadron naming & pair badges:** Set an optional squadron name in `OPTIONS` (e.g. `Moon` → `Moon Squadron`, `Moon 2`, `Moon 3`, map badges `M2`/`M3`, saved across restarts). Wingman cards and map info show element/pair partners (who is wingman to whom).
+- **Selectable wingman targets & names:** Wingmen display multiplayer-style names on targets and can be left-clicked/highlighted on the map and HUD like vanilla targets.
+- **Selected wingman pathing:** Selecting one or more wingmen (in WMC or directly on the maximized map) projects their live flight path: curved Hermite rejoin intercepts + leader continuation, formation forward arcs, task/orbit arcs, attack target vectors, evasion vectors, RTB/refit approaches, SAR/cargo/land vectors, and taxi/runway takeoff climb-outs.
+- **AWACS orbit rings & live drag preview:** Active AWACS orbits render labelled rings (`AWACS · R X.X KM · X.Xk`). Right-dragging in `AWACS` map mode shows a live dashed preview ring and radius.
+- **Vanilla-matched 3-tab WMC:** `COMMAND`, `PLAN`, and `WING` adapt dynamically to Nuclear Option's active UI theme, with a floating armed-order cue pill, unarmed cursor quick-order menu (`MOVE | ORBIT | CAP | AWACS`), and clickable launch bases in `SUPPLY`.
 - Wingmen have green outline rings; their targets have amber rings. Tactical selection adds brackets while preserving native faction fills and headings.
 - Map lines show destinations, queued route legs and attack targets; `Wmc/MapMarkers` controls whether targets get their own colour (`Off`, `Wing`, `WingAndTargets`).
 - Map orders and their overlay follow Boscali Summer's 3D map relief when it's drawing.
@@ -425,7 +450,7 @@ fits beside the native bezel, and map orders follow its 3D relief.
 <summary><strong>Wing Command doesn't show up in the radial menu</strong></summary>
 
 - Confirm `WingCommand.dll` is inside `BepInEx/plugins/WingCommand/`, with no older duplicates elsewhere.
-- Check `LogOutput.log` for `Wing Command 1.0.0 loaded.` and the Harmony patch lines from the install steps.
+- Check `LogOutput.log` for `Wing Command 1.0.1 loaded.` and the Harmony patch lines from the install steps.
 - If a game update broke the native radial hook, bind the fallback radial key in advanced settings.
 </details>
 
@@ -471,6 +496,8 @@ other developer tools.
 | Section | Setting | Default | Purpose |
 |---|---|---:|---|
 | AI | `Mode` | `Smart` | `Smart` runs the full AI; `Performance` halves guidance rate and decision cadence for AI-led wings (player-led formations always run at full rate). Applies at the next mission start. |
+| Wing | `SquadronName` | `""` | Optional squadron/wing callsign (e.g. `Moon` → `Moon Squadron`, `Moon 2`, map badge `M2`). Saved across missions and restarts. |
+| Wing | `AwacsOrbitRadius` | `5000` | Default AWACS orbit radius in metres (`1500`–`25000`). Right-drag in AWACS map mode overrides per order. |
 | Wing | `DefaultFormation` | `finger-four-right` | Formation a new wing flies: an id from `formations.json` (e.g. `finger-four-right`, `combat-spread`). |
 | Wing | `DefaultSpacing` | `Standard` | Spacing a new wing flies: Close 40 m, Standard 80 m, Open 160 m, Spread 350 m (clamped to the shape). |
 | Wing | `MaxWingmen` | `3` | Most wingmen you can call (host only), `1`–`3`. |
@@ -491,8 +518,10 @@ other developer tools.
 | Radio | `VoicePackVolume` | `0.8` | Voice pack volume, `0`–`1`. |
 | Radio | `ContactCalls` | `true` | Wingmen call new enemy aircraft within 40 km with bearing, range, altitude and aspect from you. Scout Ahead reports ground contacts either way. |
 | Loadout | `SavedTemplates` | `""` | Saved per-pylon loadout templates (`airframe\|id\|name\|store keys`; records separated by semicolons). Clear it to delete every template. |
-| Loadout | `Liveries` | `""` | The livery each airframe's wingmen wear (`airframe\|token`; B built in, A app-data skin, W Workshop item). Clear it for every faction's standard livery. |
+| Loadout | `Liveries` | `""` | Airframe defaults and per-callsign overrides (`airframe\|token`; B built in, A app-data skin, W Workshop item). Clear it for every faction's standard livery. |
 | Hud | `Show` | `true` | Show the wing strip and autopilot annunciator. |
+| Hud | `CompassMarkers` | `true` | Show wingman direction markers on the HUD compass tape. |
+| Hud | `WheelHoldToOpen` | `true` | Hold the Command Wheel key/button to keep it open and release to confirm (`false`: tap to toggle). |
 | Hud | `OffsetX` | `0` | Move the wing strip right (+) or left (-), in HUD pixels, `-1500`–`1500`. |
 | Hud | `OffsetY` | `0` | Move the wing strip up (+) or down (-), in HUD pixels, `-1000`–`1000`. |
 | Wmc | `Show` | `true` | Show the WMC panel on a map bezel button (maximized map). |
@@ -503,6 +532,7 @@ other developer tools.
 | Keys | `NextSpacing` | unbound | Next spacing preset (Close, Standard, Open, Spread). |
 | Keys | `Dismiss` | unbound | Release every wingman to the game's AI. |
 | Keys | `Wmc` | unbound | Open the WMC on the map: maximizes the map and shows the WMC screen (planning is on the main map). |
+| Keys | `CommandWheel` | `` ` `` | Open the basic 5-command wingman radial wheel. Saved across restarts in `wheel.user.json`. |
 | Keys | `AutopilotLevel` | unbound | Autopilot: wings level. |
 | Keys | `AutopilotHeading` | unbound | Autopilot: hold the current heading. |
 | Keys | `AutopilotAltitude` | unbound | Autopilot: hold the current altitude. |
@@ -510,6 +540,8 @@ other developer tools.
 | Keys | `AutopilotSpeed` | unbound | Autopilot: toggle speed hold at the current speed. |
 | Keys | `AutopilotOff` | unbound | Autopilot: all holds off. |
 | Hotas | one key per command (`CallWingman`, `FormUp`, `NextShape`, `NextSpacing`, `Dismiss`, `Engage`, `Disengage`, `AttackTarget`, `Splash`, `ClearMySix`, `BogeyDope`, `Rtb`, `OrbitHere`, `GoHigh`, `GoLow`, `Level`, `ApOff`) | `""` | Joystick button for that command: `<device>:<button>`, e.g. `T.16000M:5` or `any:5` (part of the joystick's name, button counted from 1). Empty: unbound. |
+| Hotas | `CommandWheel` | `""` | Flight stick / HOTAS button for the 5-command wheel (`<device>:<button>` or `any:<button>`). Bind via `OPTIONS` or **F1**. |
+| Hotas | `WheelStickSelect` | `Auto` | Wheel slice selection mode: `Auto` (vanilla Radial Menu axes + HAT + mouse), `HatOnly`, or `StickAxis`. |
 | Hotas | `LogButtons` | `false` | Write every joystick button press to the log as `[Hotas] <joystick>: button <n>` (to find names and numbers). |
 | Debug | `DevTools` | `false` | Enable developer tools: debug overlay, telemetry recorder, step tests and calibration. |
 | Debug | `Overlay` | `true` | With `DevTools` on, draw each wingman's slot (green), tracked reference (yellow), velocity command (cyan) and collision bias (red). |

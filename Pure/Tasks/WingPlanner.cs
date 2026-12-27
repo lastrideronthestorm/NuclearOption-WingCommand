@@ -111,6 +111,7 @@ namespace WingCommand
                 if (!float.IsNaN(p.Altitude) && (p.Altitude < 0f || p.Altitude > MaxAltitude)) return "a point's altitude is out of range";
             }
             if (!float.IsNaN(t.Altitude) && (t.Altitude < 0f || t.Altitude > MaxAltitude)) return "the altitude is out of range";
+            if (float.IsNaN(t.OrbitRadius) || float.IsInfinity(t.OrbitRadius) || t.OrbitRadius < 0f) return "the orbit radius is out of range";
             return null;
         }
 
@@ -234,6 +235,7 @@ namespace WingCommand
                 orbit.Scout = done.Scout;
                 orbit.Altitude = done.Altitude;
                 orbit.Speed = done.Speed;
+                orbit.OrbitRadius = done.OrbitRadius;
                 Apply(orbit, wing, time, events, TransitionReason.FollowOn);
                 return;
             }
@@ -258,8 +260,9 @@ namespace WingCommand
                 {
                     Waypoint p = Current.Points[0];
                     float speed = TaskSpeed(wing, p.Speed);
+                    float radius = Current.EffectiveOrbitRadius(speed);
                     if (Current.Kind == TaskKind.Hold && Lead.CanHover) Lead.FlyHover(Point(p), Current.HeadingDeg, Altitude(p, wing), speed, dt);
-                    else Lead.FlyOrbit(Point(p), TaskLead.OrbitRadius(speed), Current.Left, Altitude(p, wing), speed, dt);
+                    else Lead.FlyOrbit(Point(p), radius, Current.Left, Altitude(p, wing), speed, dt);
                     return;
                 }
             }

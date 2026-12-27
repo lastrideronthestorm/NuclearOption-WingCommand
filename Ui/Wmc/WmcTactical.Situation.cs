@@ -14,12 +14,14 @@ namespace WingCommand
         /// <summary>Alerts standing now (automation).</summary>
         public int AlertsShown => alertCount < 0 ? 0 : alertCount;
 
-        /// <summary>The ids of the order-grid cells that cannot be pressed now (automation).</summary>
+        /// <summary>The ids of the command controls that cannot be pressed now (automation).</summary>
         public List<string> DisabledOrders()
         {
             var off = new List<string>();
-            for (int k = 0; k < shownCells.Length; k++)
-                if (!shownEnabled[k] && shownCells[k].Id != null) off.Add(shownCells[k].Id);
+            for (int k = 0; k < OrderGrid.Core.Length; k++)
+                if (!coreEnabled[k]) off.Add(OrderGrid.Core[k].Id);
+            for (int k = 0; k < OrderGrid.Utility.Length; k++)
+                if (!utilEnabled[k]) off.Add(OrderGrid.Utility[k].Id);
             return off;
         }
 

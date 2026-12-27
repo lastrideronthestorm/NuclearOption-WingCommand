@@ -409,7 +409,7 @@ namespace WingCommand
             try
             {
                 Loadout loadout = CloneLoadout(target.Networkloadout);
-                Vector3 velocity = target.rb != null ? target.rb.velocity : Vector3.zero;
+                Vector3 velocity = target.rb != null ? target.rb.linearVelocity : Vector3.zero;
                 Vector3 angularVelocity = target.rb != null ? target.rb.angularVelocity : Vector3.zero;
 
                 replacement = spawner.SpawnAircraft(
@@ -481,17 +481,7 @@ namespace WingCommand
 
         /// <summary>Copy the mutable Loadout container while sharing immutable WeaponMount definitions so
         /// aircraft initialisation cannot alter each other's equipment.</summary>
-        private static Loadout CloneLoadout(Loadout source)
-        {
-            if (source == null) return null;
-
-            return new Loadout
-            {
-                weapons = source.weapons != null
-                    ? new List<WeaponMount>(source.weapons)
-                    : new List<WeaponMount>()
-            };
-        }
+        private static Loadout CloneLoadout(Loadout source) => source?.Clone();
 
         /// <summary>A member flying with the wing (not on a field, not on its way home).</summary>
         private static bool IsCandidate(WingMember member)
@@ -567,11 +557,11 @@ namespace WingCommand
             float fireDamage,
             float impactDamage,
             float ___hitPoints,
-            byte ___pilotNumber,
+            PilotIndex ___pilotNumber,
             out bool __state)
         {
             float damage = pierceDamage + blastDamage + fireDamage + impactDamage;
-            __state = ___pilotNumber == 0 && !__instance.dead && !__instance.ejected &&
+            __state = ___pilotNumber.IsPrimary && !__instance.dead && !__instance.ejected &&
                       ___hitPoints - damage < 0f &&
                       GameManager.IsLocalAircraft(__instance.aircraft) &&
                       WingTakeover.CanSuppressPlayerLoss();

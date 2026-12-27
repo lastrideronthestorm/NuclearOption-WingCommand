@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace WingCommand
 {
     /// <summary>LOADOUT's saved templates and liveries (spec WMC rebuild §LOADOUT), kept in the BepInEx config across missions: templates
-    /// per airframe by stable id (names through <see cref="TemplateNames"/>, five per airframe), and one livery per airframe saved as a
+    /// per airframe by stable id (names through <see cref="TemplateNames"/>, five per airframe), and shared and pilot liveries per airframe saved as a
     /// token (<see cref="LiveryChoice"/>) and resolved per faction at each spawn — the saved one while the faction still offers it, else
     /// the faction's own random livery, as the game's AI wears. <see cref="Revision"/> moves on every change.</summary>
     internal static class WingLoadoutTemplates
@@ -60,19 +60,19 @@ namespace WingCommand
             return LiveryChoice.Token((LiveryKind)(byte)type, index, name);
         }
 
-        public static string LiveryTokenOf(AircraftDefinition definition)
+        public static string LiveryTokenOf(AircraftDefinition definition, WingPilot pilot = null)
         {
             EnsureLoaded();
-            string key = KeyOf(definition);
+            string key = LiveryChoice.Key(KeyOf(definition), pilot?.Callsign);
             return key != null && liveries.TryGetValue(key, out string token) ? token : null;
         }
 
-        /// <summary>Saves the airframe's livery; null is STANDARD.</summary>
-        public static void SetLivery(AircraftDefinition definition, string token)
+        /// <summary>Saves the airframe's livery; null restores the inherited or faction livery.</summary>
+        public static void SetLivery(AircraftDefinition definition, string token, WingPilot pilot = null)
         {
             EnsureLoaded();
-            string key = KeyOf(definition);
-            if (key == null || LiveryTokenOf(definition) == token) return;
+            string key = LiveryChoice.Key(KeyOf(definition), pilot?.Callsign);
+            if (key == null || LiveryTokenOf(definition, pilot) == token) return;
             if (token == null) liveries.Remove(key);
             else liveries[key] = token;
             try
@@ -89,18 +89,37 @@ namespace WingCommand
 
         /// <summary>What a launch of <paramref name="definition"/> for <paramref name="hq"/> wears: the saved livery while the faction still
         /// offers it, else the faction's random one (a fresh pick per aircraft, as the game's AI).</summary>
-        public static LiveryKey LiveryFor(AircraftDefinition definition, FactionHQ hq)
+        public static LiveryKey LiveryFor(AircraftDefinition definition, FactionHQ hq, WingPilot pilot = null)
         {
             Faction faction = hq != null ? hq.faction : null;
-            string token = LiveryTokenOf(definition);
-            if (token != null && faction != null)
+            string shared = LiveryTokenOf(definition);
+            string personal = pilot == null ? null : LiveryTokenOf(definition, pilot);
+            if ((personal != null || shared != null) && faction != null)
             {
                 Liveries(definition, faction, spawnScratch);
-                foreach (LiveryOption o in spawnScratch)
-                    if (o.Token == token) return o.Key;
+                var tokens = spawnScratch.ConvertAll(o => o.Token);
+                string token = LiveryChoice.Offered(tokens, personal, shared);
+                if (token != null) return spawnScratch[tokens.IndexOf(token)].Key;
             }
             AircraftParameters p = definition != null ? definition.aircraftParameters : null;
             return p != null && faction != null ? new LiveryKey(p.GetRandomLiveryForFaction(faction)) : default;
+        }
+
+        // Air starts and recruits only receive a pilot once the host adopts the aircraft.
+        public static void ApplyLivery(Aircraft aircraft, WingPilot pilot, bool editing = false)
+        {
+            if (aircraft == null || aircraft.disabled || aircraft.NetworkHQ == null || pilot == null) return;
+            try
+            {
+                AircraftDefinition def = aircraft.definition;
+                if (!editing && LiveryTokenOf(def, pilot) == null && LiveryTokenOf(def) == null) return;
+                LiveryKey key = LiveryFor(def, aircraft.NetworkHQ, pilot);
+                if (TokenOf(aircraft.NetworkLiveryKey) != TokenOf(key)) aircraft.SetLiveryKey(key, true);
+            }
+            catch (Exception e)
+            {
+                Plugin.Logger.LogWarning("[Loadout] Could not update live livery: " + e.Message);
+            }
         }
 
         // ---- lifecycle

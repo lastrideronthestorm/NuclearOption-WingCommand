@@ -1,6 +1,6 @@
 namespace WingCommand
 {
-    internal enum GridOrder : byte { Attack, Splash, Engage, Sweep, Scout, Move, Orbit, Cap, Hold, Break, FormUp, Ecm, Detach, Rtb, Refit, Land, Cargo, TakeOff, Rescue, Maneuver }
+    internal enum GridOrder : byte { Attack, Splash, Engage, Sweep, Scout, Move, Orbit, Cap, Hold, Break, FormUp, Ecm, Detach, Rtb, Refit, Land, Cargo, TakeOff, Rescue, Maneuver, Awacs }
 
     /// <summary>What an order needs before it can go: nothing, a map point, an enemy, or an area.</summary>
     internal enum GridInput : byte { Now, Point, Target, Area }
@@ -94,6 +94,8 @@ namespace WingCommand
             "Landed helicopters lift off.");
         private static readonly GridCell Rescue = new GridCell(GridOrder.Rescue, "rescue", "RESCUE", GridInput.Now, MapMode.Off,
             "A helicopter picks up a downed pilot.");
+        public static readonly GridCell Awacs = new GridCell(GridOrder.Awacs, "awacs", "AWACS", GridInput.Point, MapMode.Awacs,
+            "Right-click or right-drag the map to set AWACS orbit centre and size. HERE orbits overhead now.");
 
         private static readonly GridCell[] Jets =
         {
@@ -113,6 +115,24 @@ namespace WingCommand
 
         public static GridCell At(int row, int column, bool helos) => (helos ? Helos : Jets)[row * Columns + column];
 
+        /// <summary>Streamlined COMMAND deck: six primary controls (2 rows × 3 columns).</summary>
+        public static readonly GridCell[] Core =
+        {
+            FormUp, Attack, Move,
+            Cap, Engage, Refit,
+        };
+
+        /// <summary>Three compact utility controls sitting beside MORE ▾.</summary>
+        public static readonly GridCell[] Utility =
+        {
+            Orbit, Break, Detach,
+        };
+
+        /// <summary>Specialist orders tucked into the MORE ▾ popover; rotary orders appear only when helicopters are in scope.</summary>
+        public static GridCell[] More(bool helos) => helos
+            ? new[] { Rtb, Splash, Scout, Hold, Ecm, Land, Cargo, TakeOff, Rescue }
+            : new[] { Rtb, Splash, Sweep, Hold, Ecm };
+
         /// <summary>Why the cell cannot be pressed now, or null.</summary>
         public static string Why(in GridCell cell, bool canOrder, int members, bool scoped)
         {
@@ -123,6 +143,6 @@ namespace WingCommand
             return null;
         }
 
-        public static bool HasHere(GridOrder order) => order == GridOrder.Orbit || order == GridOrder.Hold;
+        public static bool HasHere(GridOrder order) => order == GridOrder.Orbit || order == GridOrder.Hold || order == GridOrder.Awacs;
     }
 }

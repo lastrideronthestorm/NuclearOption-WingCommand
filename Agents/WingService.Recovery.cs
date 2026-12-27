@@ -201,7 +201,7 @@ namespace WingCommand
             var s = new AircraftState
             {
                 Pos = a.GlobalPosition().ToVec3(), Fwd = t.forward.ToVec3(), Up = t.up.ToVec3(), Right = t.right.ToVec3(),
-                Vel = rb != null ? rb.velocity.ToVec3() : Vec3.Zero, RadarAlt = a.radarAlt,
+                Vel = rb != null ? rb.linearVelocity.ToVec3() : Vec3.Zero, RadarAlt = a.radarAlt,
             };
             m.Recovery.Landed(field, s, missionTime, Events, m.Seat);
             m.Ground = m.Recovery.Ground;
@@ -324,7 +324,7 @@ namespace WingCommand
         {
             Airbase best = null;
             float bestD = TouchdownFieldRadius;
-            foreach (Airbase b in UnityEngine.Object.FindObjectsOfType<Airbase>())
+            foreach (Airbase b in UnityEngine.Object.FindObjectsByType<Airbase>(FindObjectsSortMode.None))
             {
                 if (b == null || b.disabled) continue;
                 float d = (b.transform.position - at).magnitude;

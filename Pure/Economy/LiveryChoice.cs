@@ -13,6 +13,20 @@ namespace WingCommand
     /// throw are refused.</summary>
     internal static class LiveryChoice
     {
+        // Keep existing airframe keys intact. Length-prefix the airframe so punctuation in names is safe.
+        public static string Key(string airframe, string callsign)
+        {
+            if (string.IsNullOrEmpty(airframe)) return null;
+            if (string.IsNullOrWhiteSpace(callsign)) return airframe;
+            return "@pilot:" + airframe.Length.ToString(CultureInfo.InvariantCulture) + ":" + airframe + callsign.Trim().ToUpperInvariant();
+        }
+
+        public static string Offered(IReadOnlyList<string> options, string personal, string shared)
+        {
+            if (IndexOf(options, personal) > 0) return personal;
+            return IndexOf(options, shared) > 0 ? shared : null;
+        }
+
         public static string Token(LiveryKind kind, int index, string name)
         {
             switch (kind)

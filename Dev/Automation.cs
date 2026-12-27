@@ -140,7 +140,7 @@ namespace WingCommand
             {
                 if (m.Released || m.Aircraft == null) continue;
                 AircraftDefinition def = m.Aircraft.definition;
-                string token = WingLoadoutTemplates.LiveryTokenOf(def);
+                string token = WingLoadoutTemplates.LiveryTokenOf(def, WingPilotRoster.Of(m)) ?? WingLoadoutTemplates.LiveryTokenOf(def);
                 if (token != null && WingLoadoutTemplates.TokenOf(m.Aircraft.NetworkLiveryKey) == token) liveryMatch++;
                 if (templateName == null) continue;
                 LoadoutTemplateRecord template = null;
@@ -287,7 +287,7 @@ namespace WingCommand
         {
             string name = Text(args, "field");
             Airbase airbase = null;
-            foreach (Airbase b in UnityEngine.Object.FindObjectsOfType<Airbase>())
+            foreach (Airbase b in UnityEngine.Object.FindObjectsByType<Airbase>(UnityEngine.FindObjectsSortMode.None))
                 if (b != null && string.Equals(b.name, name, StringComparison.OrdinalIgnoreCase)) airbase = b;
             if (airbase == null) return Fail("DumpAirbase", $"no airbase '{name}'");
             AirbaseSample sample = AirbaseAdapter.Read(airbase);
@@ -753,18 +753,22 @@ namespace WingCommand
                 int index = tab is string ? WmcTabs.Index(name) : -1;
                 if (index < 0) return Fail("Wmc", "no tab " + name + " (tabs go by name: " + string.Join(", ", WmcTabs.Labels) + ")");
                 panel.Show(index);
-                // The tabs cut on 2026-09-28 live on as sub-pages.
+                // Legacy tab names still open the matching sub-page.
                 string old = name.ToUpperInvariant();
-                if (old == "FORM" || old == "PLAN") panel.Plan?.ShowSubNamed(old);
-                else if (old == "INSPECT") panel.WingPage?.ShowSub(WmcWing.SubInspect);
+                if (old == "FORM" || old == "PLAN" || old == "OPTIONS" || old == "ROUTE" || old == "TIMELINE" || old == "LOG")
+                    panel.Plan?.ShowSubNamed(old);
+                else if (old == "SUPPLY") panel.WingHub?.ShowSub(WmcWingHub.SubSupply);
+                else if (old == "LOADOUT") panel.WingHub?.ShowSub(WmcWingHub.SubLoadout);
+                else if (old == "INSPECT") panel.WingHub?.ShowSub(WmcWingHub.SubInspect);
+                else if (old == "SQUADRON" || old == "ROSTER") panel.WingHub?.ShowSub(WmcWingHub.SubRoster);
+                else if (old == "STUDIO") panel.WingHub?.ShowSub(WmcWingHub.SubStudio);
             }
-            // A sub-page by name: SQUADRON's (ROSTER, STUDIO, INSPECT) or BEHAVIOUR's (FORM, OPTIONS, PLAN or ELEMENTS, ROUTE, TIMELINE,
-            // LOG); the two sets of names never overlap, so the name alone picks the tab (review, day 1).
+            // A sub-page by name: WING's (SUPPLY, LOADOUT, ROSTER, STUDIO, INSPECT) or PLAN's (FORM, OPTIONS, PLAN or ELEMENTS, ROUTE, TIMELINE, LOG).
             string sub = Text(args, "sub");
             if (sub != null)
             {
-                if (panel.WingPage != null && panel.WingPage.ShowSubNamed(sub)) panel.Show(WmcTabs.Squadron);
-                else if (panel.Plan != null && panel.Plan.ShowSubNamed(sub)) panel.Show(WmcTabs.Behaviour);
+                if (panel.WingHub != null && panel.WingHub.ShowSubNamed(sub)) panel.Show(WmcTabs.Wing);
+                else if (panel.Plan != null && panel.Plan.ShowSubNamed(sub)) panel.Show(WmcTabs.Plan);
                 else return Fail("Wmc", "no sub-page " + sub);
             }
             // Spec WMC program §4: the scope — clear, an element by letter, or wingmen by their #numbers.
@@ -792,7 +796,8 @@ namespace WingCommand
             string airframe = Text(args, "airframe"), fit = Text(args, "fit"), field = Text(args, "base");
             if (supply != null && (airframe != null || fit != null || field != null))
             {
-                panel.Show(WmcTabs.Supply);
+                panel.Show(WmcTabs.Wing);
+                panel.WingHub?.ShowSub(WmcWingHub.SubSupply);
                 panel.Refresh();
                 if (airframe != null && !supply.Pick(airframe)) return Fail("Wmc", "no listed airframe " + airframe);
                 if (fit != null && !supply.Fit(fit)) return Fail("Wmc", "no fit " + fit + " for the selected airframe");
@@ -804,7 +809,8 @@ namespace WingCommand
                     || Arg(args, "lo_station") != null || Arg(args, "lo_livery") != null || Arg(args, "lo_focus") != null
                     || Arg(args, "lo_submit") != null || Arg(args, "lo_reset") != null))
             {
-                panel.Show(WmcTabs.Loadout);
+                panel.Show(WmcTabs.Wing);
+                panel.WingHub?.ShowSub(WmcWingHub.SubLoadout);
                 panel.Refresh();
                 string lo = Text(args, "lo_airframe");
                 if (lo != null && !loadout.PickAirframe(lo)) return Fail("Wmc", "no editable airframe " + lo);
@@ -830,8 +836,8 @@ namespace WingCommand
                     || Arg(args, "sq_name") != null || Arg(args, "sq_bio") != null || Arg(args, "sq_look") != null || Arg(args, "sq_join") != null
                     || Arg(args, "sq_save") != null || Arg(args, "sq_studio") != null))
             {
-                panel.Show(WmcTabs.Squadron);
-                panel.WingPage.ShowSub(WmcWing.SubStudio);
+                panel.Show(WmcTabs.Wing);
+                panel.WingHub?.ShowSub(WmcWingHub.SubStudio);
                 panel.Refresh();
                 string who = Text(args, "sq_pick");
                 if (who != null && !studio.Pick(who)) return Fail("Wmc", "no pilot " + who);
@@ -848,8 +854,8 @@ namespace WingCommand
             string pilot = Text(args, "pilot");
             if (pilot != null && panel.WingPage != null)
             {
-                panel.Show(WmcTabs.Squadron);
-                panel.WingPage.ShowSub(WmcWing.SubRoster);
+                panel.Show(WmcTabs.Wing);
+                panel.WingHub?.ShowSub(WmcWingHub.SubRoster);
                 panel.Refresh();
                 if (!panel.WingPage.Inspect(pilot)) return Fail("Wmc", "no pilot " + pilot);
             }
@@ -863,16 +869,16 @@ namespace WingCommand
             {
                 { "ok", string.IsNullOrEmpty(press) || pressed }, { "visible", panel.Visible }, { "tab", panel.Page },
                 { "tab_name", panel.PageName },
-                { "sub_name", panel.Page == WmcTabs.Behaviour ? panel.Plan.SubName : panel.Page == WmcTabs.Squadron ? panel.WingPage.SubName : "" },
+                { "sub_name", panel.Page == WmcTabs.Plan ? panel.Plan.SubName : panel.Page == WmcTabs.Wing ? panel.WingHub.SubName : "" },
                 { "plan_cards", panel.Plan?.Cards ?? 0 }, { "log_rows", panel.Plan?.LogRowsShown ?? 0 }, { "pressed", pressed }, { "members", panel.Context.Count }, { "controls", panel.Controls.Count },
                 { "scope", panel.Context.Selection.Label(panel.Context.Rows, panel.Context.Count) },
                 { "overflow", panel.Overflow }, { "gap_px", panel.Gap }, { "typing", WmcNameField.Typing ? 1 : 0 }, { "alerts", panel.Tactical?.AlertsShown ?? 0 },
                 { "armed", panel.Context.Map.Mode != MapMode.Off ? 1 : 0 },
                 { "disabled", panel.Tactical != null ? string.Join(",", panel.Tactical.DisabledOrders()) : "" },
             };
-            if (supply != null && panel.Page == WmcTabs.Supply) supply.Report(result);
-            if (loadout != null && panel.Page == WmcTabs.Loadout) loadout.Report(result);
-            if (panel.WingPage != null && panel.Page == WmcTabs.Squadron)
+            if (supply != null && panel.Page == WmcTabs.Wing && panel.WingHub?.Sub == WmcWingHub.SubSupply) supply.Report(result);
+            if (loadout != null && panel.Page == WmcTabs.Wing && panel.WingHub?.Sub == WmcWingHub.SubLoadout) loadout.Report(result);
+            if (panel.WingPage != null && panel.Page == WmcTabs.Wing && panel.WingHub != null && panel.WingHub.Sub >= WmcWingHub.SubRoster)
             {
                 result["sq_sub"] = panel.WingPage.SubName;
                 result["sq_sub_index"] = panel.WingPage.Sub;
