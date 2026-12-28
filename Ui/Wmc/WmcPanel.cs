@@ -115,12 +115,13 @@ namespace WingCommand
             {
                 if (screen != null && screen.isActive) screen.CloseScreen(screen.transform.localPosition);
                 context.Map.Update(context, false);
-                overlay.Hide();
+                overlay.Tick(context, false);
                 mapHud.HideAll();
                 return;
             }
             if (screen == null)
             {
+                overlay.Tick(context, false);
                 if (Time.unscaledTime < nextAttempt) return;
                 nextAttempt = Time.unscaledTime + 1f;
                 TryInstall();

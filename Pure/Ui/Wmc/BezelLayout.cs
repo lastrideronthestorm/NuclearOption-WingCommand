@@ -59,8 +59,8 @@ namespace WingCommand
 
         // Streamlined COMMAND tab layout (3-tab redesign: compact cards + 6 core buttons + utility row + form/space bar).
         public const float TacCardH = 36f, TacCardPitch = 38f, TacHeaderPitch = 18f, TacEmptyH = 44f, TacOpenH = 26f;
-        public const float CmdCoreRowH = 30f, CmdUtilRowH = 26f, CmdFormBarH = 28f;
-        public const float CmdDeckH = CmdCoreRowH + 4f + CmdCoreRowH + 4f + CmdUtilRowH + 8f + CmdFormBarH;
+        public const float CmdCoreRowH = 30f, CmdUtilRowH = 26f, CmdFormBarH = 28f, CmdAwacsBarH = 28f;
+        public const float CmdDeckH = CmdCoreRowH + 4f + CmdCoreRowH + 4f + CmdUtilRowH + 8f + CmdFormBarH + 6f + CmdAwacsBarH;
 
         /// <summary>Tallest compact card stack (each wingman in its own element header + card).</summary>
         public static float CompactListReserve(int maxWingmen)

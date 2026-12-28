@@ -17,7 +17,7 @@ namespace WingCommand
         private static WmcMapInput active;
         private readonly MapGesture gesture = new MapGesture();
         private readonly List<uint> targets = new List<uint>(WingOrder.MaxUnits);
-        private bool pressed, heldForMove, pressOnMap;
+        private bool pressed, heldForMove, pressOnMap, dragAwacsImplicit;
         private GlobalPosition pressAt;
         private int selected;
 
@@ -29,11 +29,14 @@ namespace WingCommand
         /// <summary>The lane a tool adds to, in words (the cue and the status line).</summary>
         public string ToolLane = "A";
 
-        /// <summary>A CAP or SWEEP right-drag under way: its centre and radius (the overlay's live ring).</summary>
+        /// <summary>A CAP, SWEEP, or AWACS right-drag under way: its centre, cursor endpoint, and radius (the overlay's live ring).</summary>
         public bool Dragging { get; private set; }
         public float DragX { get; private set; }
         public float DragZ { get; private set; }
+        public float DragNowX { get; private set; }
+        public float DragNowZ { get; private set; }
         public float DragRadius { get; private set; }
+        public bool DragIsAwacs => Dragging && (Mode == MapMode.Awacs || dragAwacsImplicit);
 
         private bool Armed => Mode != MapMode.Off || Tool != PlanTool.Off;
         private bool Area => MapOrders.IsArea(Mode) || Tool == PlanTool.Cap || Tool == PlanTool.Sweep;
@@ -77,6 +80,7 @@ namespace WingCommand
             Mode = mode;
             Tool = PlanTool.Off;
             heldForMove = false;
+            dragAwacsImplicit = false;
             gesture.Clear();
             pressed = false;
             targets.Clear();
@@ -111,6 +115,7 @@ namespace WingCommand
             Mode = MapMode.Off;
             Tool = tool;
             heldForMove = false;
+            dragAwacsImplicit = false;
             gesture.Clear();
             pressed = false;
             Publish();
@@ -123,6 +128,7 @@ namespace WingCommand
             Tool = PlanTool.Off;
             Dragging = false;
             heldForMove = false;
+            dragAwacsImplicit = false;
             MapPicker.Disarm(MapPicker.WingPoint);
             gesture.Clear();
             pressed = false;
@@ -171,6 +177,7 @@ namespace WingCommand
                 if (Armed) Disarm();
                 HoldForMove(false, null);
                 pressed = false;
+                dragAwacsImplicit = false;
                 return;
             }
             // A PLAN tool belongs to PLAN › ELEMENTS: leaving it disarms the tool (an order mode stays armed across tabs).
@@ -186,6 +193,7 @@ namespace WingCommand
             {
                 pressed = false;
                 Dragging = false;
+                dragAwacsImplicit = false;
                 return;
             }
             Vector3 mouse = Input.mousePosition;
@@ -194,29 +202,56 @@ namespace WingCommand
             {
                 QuickMenuDismissed?.Invoke();
                 pressed = true;
+                Dragging = false;
                 gesture.NotePointerDown(mouse.x, mouse.y);
                 pressOnMap = WmcMapPointer.TryGet(map, out pressAt, out _, out _);
+                dragAwacsImplicit = !Armed && pressOnMap && CanImplicitAwacsDrag(c);
                 return;
             }
-            // CAP and SWEEP: the press is the centre, the drag the radius, drawn live.
+            if (pressed && !Input.GetMouseButton(1) && !Input.GetMouseButtonUp(1))
+            {
+                pressed = false;
+                Dragging = false;
+                dragAwacsImplicit = false;
+                gesture.Clear();
+                return;
+            }
+            // CAP, SWEEP, and AWACS: the press is the centre, the drag the radius, drawn live (world coords so hovering UI/edges keeps dragging).
             // Review (plans): Moved, not ReleasedAsClick, which consumed the press every held frame (a click became a 2 km area).
-            if (pressed && Area && pressOnMap && (Dragging || gesture.Moved(mouse.x, mouse.y))
-                && WmcMapPointer.TryGet(map, out GlobalPosition now, out _, out _))
+            bool canDragArea = Area || dragAwacsImplicit;
+            if (pressed && canDragArea && pressOnMap && (Dragging || gesture.Moved(mouse.x, mouse.y))
+                && WmcMapPointer.TryGetWorld(map, out GlobalPosition now))
             {
                 Dragging = true;
                 DragX = pressAt.x;
                 DragZ = pressAt.z;
+                DragNowX = now.x;
+                DragNowZ = now.z;
+                MapMode dragMode = dragAwacsImplicit ? MapMode.Awacs : Mode;
                 DragRadius = Tool != PlanTool.Off
                     ? MapOrders.DragRadius(pressAt.x, pressAt.z, now.x, now.z)
-                    : MapOrders.DragRadius(Mode, pressAt.x, pressAt.z, now.x, now.z);
+                    : MapOrders.DragRadius(dragMode, pressAt.x, pressAt.z, now.x, now.z);
             }
             if (!pressed || !Input.GetMouseButtonUp(1)) return;
             pressed = false;
+            bool implicitAwacs = dragAwacsImplicit;
+            dragAwacsImplicit = false;
             bool shift = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
             if (Dragging)
             {
                 Dragging = false;
-                Place(c, pressAt, null, shift, DragRadius);
+                if (implicitAwacs)
+                {
+                    WmcUi.Order(c, () =>
+                    {
+                        if (WingOrders.Run(Build(c, MapClick.Awacs, pressAt, null, DragRadius)).Accepted)
+                            Placed?.Invoke(pressAt);
+                    });
+                }
+                else
+                {
+                    Place(c, pressAt, null, shift, DragRadius);
+                }
                 return;
             }
             if (!gesture.ReleasedAsClick(mouse.x, mouse.y)) return;
@@ -328,6 +363,21 @@ namespace WingCommand
             if (player == null) return Vec3.Zero;
             speed = player.rb != null ? player.rb.linearVelocity.magnitude : 0f;
             return player.GlobalPosition().ToVec3();
+        }
+
+        private static bool CanImplicitAwacsDrag(WmcContext c)
+        {
+            if (c == null || !c.CanOrder || c.Wing == null || c.Client || c.Selection.Count == 0) return false;
+            int found = 0;
+            foreach (WingMember m in c.Wing.Members)
+            {
+                if (m.Released || !m.Alive || (object)m.Aircraft == null) continue;
+                if (!c.Selection.Contains(m.Aircraft.persistentID.Id)) continue;
+                found++;
+                bool eligible = c.Wing.IsAwacs(m) || WingService.AwacsCapabilityOf(m.Aircraft) == AwacsCapability.DedicatedAwacs;
+                if (!eligible) return false;
+            }
+            return found > 0;
         }
 
         private static bool OtherOwner() => MapPicker.IsBusy && !MapPicker.IsOwner(MapPicker.WingPoint);

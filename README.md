@@ -52,17 +52,26 @@ when both are installed, Boscali handles the MFD layout.
 ## 📸 Screenshots
 
 <p align="center">
-  <img src="Assets/Screenshots/tactical-map.png" width="100%" alt="WMC tactical panel and map showing Hold, Move and Seek and Destroy orders for three wingmen"><br>
-  <sub>Tactical map — select wingmen and issue individual orders</sub>
+  <img src="Assets/Screenshots/tactical-map.png" width="100%" alt="Tactical map with the vanilla-themed 3-tab WMC panel docked on the left showing OWL SQUADRON WING SUPPLY, pilot PICKET, airframe catalogue, and launch base selection"><br>
+  <sub>Tactical map — vanilla-themed 3-tab WMC panel docked on the bezel (<b>WING › SUPPLY</b> showing custom squadron name <code>OWL SQUADRON</code>, airframe catalogue, and launch base selector)</sub>
 </p>
 
 <table align="center">
   <tr>
-    <td align="center" colspan="2"><img src="Assets/Screenshots/wmc-tactical-supply.png" width="100%" alt="WMC Tactical and Supply panels side by side"><br><sub>Tactical + Supply — command the flight and requisition aircraft</sub></td>
+    <td align="center" width="50%"><img src="Assets/Screenshots/awacs-orbit.png" width="100%" alt="Tactical map showing an AWACS R 10.0 KM 3.5k dashed orbit ring and blue transit vector from OWL 2 PICKET"><br><sub>AWACS station — labelled orbit ring (<code>AWACS · R 10.0 KM · 3.5k</code>) and transit leg from <code>OWL 2 · PICKET</code></sub></td>
+    <td align="center" width="50%"><img src="Assets/Screenshots/wingman-pathing.png" width="100%" alt="Tactical map showing selected wingman OWL 2 PICKET with projected takeoff and 25.8 km dashed rejoin path"><br><sub>Selected wingman pathing — projected takeoff and rejoin trajectory (<code>02 · REJOIN · 25.8 km</code>) on the tactical map</sub></td>
   </tr>
+</table>
+
+<table align="center">
   <tr>
-    <td align="center" colspan="2"><img src="Assets/Screenshots/wmc-loadout-wing.png" width="100%" alt="WMC Loadout and Wing panels side by side, including a pilot portrait and dossier"><br><sub>Loadout + Squadron — configure aircraft and meet the pilots</sub></td>
+    <td align="center" width="33%"><img src="Assets/Screenshots/wmc-command.png" width="100%" alt="WMC COMMAND tab showing OWL 3/3 elements A and B AWACS, wingman cards with pair badges, and the scoped order grid"><br><sub><b>COMMAND</b> — scoped elements (<code>ELEM A</code> &amp; <code>B · AWACS</code>), pair badges, orders, and formation controls</sub></td>
+    <td align="center" width="33%"><img src="Assets/Screenshots/wmc-plan-form.png" width="100%" alt="WMC PLAN FORM tab showing live Finger Four formation preview, Classic and Tactical shape families, and whole-wing spacing and stack controls"><br><sub><b>PLAN › FORM</b> — live formation diagram, Classic/Tactical shape families, spacing, and stack</sub></td>
+    <td align="center" width="33%"><img src="Assets/Screenshots/wmc-roster.png" width="100%" alt="WMC WING ROSTER tab showing three flying pilots, pilot portrait and dossier for PICKET H. Petrov, perk slots, and SAR controls"><br><sub><b>WING › ROSTER</b> — squadron pilots, portraits, XP/perks dossier, and air/local SAR</sub></td>
   </tr>
+</table>
+
+<table align="center">
   <tr>
     <td align="center" width="50%"><img src="Assets/Screenshots/wing-in-combat.png" width="100%" alt="Wing aircraft over the ocean amid missile and countermeasure trails"><br><sub>The wing in combat</sub></td>
     <td align="center" width="50%"><img src="Assets/Screenshots/defensive-break.png" width="100%" alt="FS-20 wingmen breaking away and releasing flares over the ocean"><br><sub>Defensive break — hamsters doing hamster things</sub></td>

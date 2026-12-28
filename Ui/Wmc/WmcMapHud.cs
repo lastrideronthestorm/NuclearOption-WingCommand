@@ -108,7 +108,7 @@ namespace WingCommand
                 }
                 if (showAwacsRad)
                 {
-                    string radLabel = AwacsRules.OrbitShortLabel(WingConfig.DefaultAwacsOrbitRadius);
+                    string radLabel = AwacsRules.OrbitShortLabel(WmcTactical.CurrentAwacsOrbitRadius(c));
                     if (radLabel != lastCueRadText)
                     {
                         lastCueRadText = radLabel;
@@ -212,10 +212,11 @@ namespace WingCommand
         private void StepAwacsRadius(int dir)
         {
             if (Plugin.Settings == null) return;
-            float next = AwacsRules.StepOrbitPreset(WingConfig.DefaultAwacsOrbitRadius, dir);
+            WmcContext c = WmcPanel.Instance?.Context;
+            float next = AwacsRules.StepOrbitPreset(WmcTactical.CurrentAwacsOrbitRadius(c), dir);
             Plugin.Settings.AwacsOrbitRadius.Value = next;
             Plugin.Instance?.Config.Save();
-            WingService.Instance?.SetAwacsOrbitRadius(next);
+            WingService.Instance?.SetAwacsOrbitRadius(next, WmcTactical.ActiveAwacsTargetElement(c));
             lastCueRadText = null;
             WingToast.Show("AWACS orbit size: " + AwacsRules.OrbitLabel(next));
         }
@@ -278,6 +279,7 @@ namespace WingCommand
             menuOrbit = AvKit.Button(menuRect, "ORBIT", new Rect(66f, -3f, 58f, MenuH - 6f), () => IssueQuick(MapClick.Orbit), 10f);
             menuCap = AvKit.Button(menuRect, "CAP", new Rect(128f, -3f, 52f, MenuH - 6f), () => IssueQuick(MapClick.Cap), 10f);
             menuAwacs = AvKit.Button(menuRect, "AWACS", new Rect(184f, -3f, 58f, MenuH - 6f), () => IssueQuick(MapClick.Awacs), 10f);
+            menuAwacs.WithTooltip("Place AWACS orbit here (or right-drag map to set center + radius).");
             menuClose = AvKit.Button(menuRect, "×", new Rect(246f, -3f, 26f, MenuH - 6f), HideQuickMenu, 11f);
             menuGo.SetActive(false);
 
@@ -297,7 +299,7 @@ namespace WingCommand
                 at.Speed = c.Draft.Speed;
                 WingTask task = kind == MapClick.Orbit ? WingTask.Orbit(at)
                     : kind == MapClick.Cap ? WingTask.Cap(at, AreaGuard.CapRadius)
-                    : kind == MapClick.Awacs ? WingTask.AwacsOrbit(at, orbitRadius: WingConfig.DefaultAwacsOrbitRadius)
+                    : kind == MapClick.Awacs ? WingTask.AwacsOrbit(at, orbitRadius: WmcTactical.CurrentAwacsOrbitRadius(c))
                     : WingTask.Move(at);
                 if (WingOrders.Run(WingOrder.Tasked(task, c.Scope)).Accepted)
                     WmcPanel.Instance?.Overlay.Ping(pt);

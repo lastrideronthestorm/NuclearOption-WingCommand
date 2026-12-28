@@ -17,6 +17,10 @@ namespace WingCommand
     internal sealed class WmcMapOverlay
     {
         private const float NodeSize = 9f, LabelWidth = 190f, LabelHeight = 16f, PingSeconds = 1.2f;
+        private const float MiniRadarLegAlpha = 0.38f;
+        private const float MiniRadarAwacsRingAlpha = 0.42f;
+        private const float MiniRadarRingAlpha = 0.34f;
+        private const float MiniRadarWidthScale = 0.78f;
         private const int RingSegments = 32;
         private static readonly Color DraftColor = new Color(1f, 1f, 1f, 0.85f);
         // Element C is violet (spec bezel v2 §6): amber read as a caution rail. A letter badge always goes with the colour.
@@ -40,15 +44,16 @@ namespace WingCommand
         private readonly List<Vec3> taxiScratch = new List<Vec3>(32);
         private Transform layer;
         private WmcVectorRingGraphic ping, ghost;
+        private WmcRouteLineGraphic ghostSpoke;
         private TMP_Text ghostLabel;
         private WmcRouteLineGraphic armedLine;
         private TMP_Text armedTag;
         private float ghostRadius = -1f;
-        private MapMode ghostMode;
+        private bool ghostIsAwacs;
         private GlobalPosition pingAt;
         private float pingStart = -1f, nextRefresh, drawnInverse = -1f;
         private int drawnRevision;
-        private bool dirty, shown;
+        private bool dirty, shown, drawnMaximized;
         private static Sprite disc, ring;
 
         public int LegCount => legs.Count;
@@ -73,23 +78,45 @@ namespace WingCommand
         public void Tick(WmcContext c, bool wmcVisible)
         {
             DynamicMap map = SceneSingleton<DynamicMap>.i;
-            if (map == null || !DynamicMap.mapMaximized || map.iconLayer == null)
+            if (map == null || map.iconLayer == null || !map.iconLayer.activeInHierarchy)
+            {
+                Hide();
+                return;
+            }
+            bool maximized = DynamicMap.mapMaximized;
+            if (!maximized && Plugin.Settings != null && Plugin.Settings.MapMarkers.Value == HighlightMode.Off)
             {
                 Hide();
                 return;
             }
             if (layer != map.iconLayer.transform) Rebind(map);
-            if (Time.unscaledTime >= nextRefresh)
+            bool showWmc = wmcVisible && maximized;
+            if (!shown || maximized != drawnMaximized || Time.unscaledTime >= nextRefresh)
             {
                 nextRefresh = Time.unscaledTime + WingFidelity.Interval(0.2f);
-                Collect(c, wmcVisible);
-                Draw(map);
+                Collect(c, showWmc, maximized);
+                Draw(map, maximized);
             }
-            else if ((dirty && !Mathf.Approximately(Inverse(map), drawnInverse)) || WmcMapProjection.Revision != drawnRevision) Draw(map);
+            else if ((dirty && !Mathf.Approximately(Inverse(map), drawnInverse)) || (maximized && WmcMapProjection.Revision != drawnRevision))
+            {
+                Draw(map, maximized);
+            }
             dirty = false;
-            AnimatePing(map);
-            DrawGhost(map, c.Map);
-            DrawArmedLine(map, c, wmcVisible);
+            if (maximized)
+            {
+                AnimatePing(map);
+                DrawGhost(map, c?.Map);
+                DrawArmedLine(map, c, showWmc);
+            }
+            else
+            {
+                HideObject(ping);
+                HideObject(ghost);
+                HideObject(ghostSpoke);
+                HideObject(ghostLabel);
+                HideObject(armedLine);
+                HideObject(armedTag);
+            }
         }
 
         /// <summary>Live dashed rubber-band line from selected wingmen/origin to the cursor while a map mode is armed.</summary>
@@ -168,22 +195,36 @@ namespace WingCommand
             Show(armedTag.gameObject);
         }
 
-        /// <summary>A CAP or SWEEP right-drag: the ring it would guard and its radius, every frame.</summary>
+        /// <summary>A CAP, SWEEP, or AWACS right-drag: the ring it would guard, its radius spoke, and label, every frame.</summary>
         private void DrawGhost(DynamicMap map, WmcMapInput input)
         {
-            if (!input.Dragging)
+            if (input == null || !input.Dragging)
             {
                 HideObject(ghost);
+                HideObject(ghostSpoke);
                 HideObject(ghostLabel);
                 return;
             }
             if (ghost == null) ghost = MakeVectorRing("WmcAreaGhost", firstSibling: false);
+            if (ghostSpoke == null)
+            {
+                var go = new GameObject("WmcAreaGhostSpoke", typeof(RectTransform), typeof(WmcRouteLineGraphic));
+                var rt = (RectTransform)go.transform;
+                rt.SetParent(layer, false);
+                rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f);
+                rt.pivot = new Vector2(0f, 0.5f);
+                rt.localScale = Vector3.one;
+                ghostSpoke = go.GetComponent<WmcRouteLineGraphic>();
+                ghostSpoke.raycastTarget = false;
+                go.SetActive(false);
+            }
             if (ghostLabel == null)
             {
                 ghostLabel = AvStyled.Label((RectTransform)layer, new Rect(0f, 0f, LabelWidth, LabelHeight), "", "row-sub");
                 RectTransform lt = ghostLabel.rectTransform;
                 lt.anchorMin = lt.anchorMax = new Vector2(0.5f, 0.5f);
-                lt.pivot = Vector2.zero;
+                lt.pivot = new Vector2(0.5f, 0f);
+                ghostLabel.alignment = TextAlignmentOptions.Center;
                 ghostLabel.raycastTarget = false;
                 ghostLabel.textWrappingMode = TextWrappingModes.NoWrap;
                 ghostLabel.overflowMode = TextOverflowModes.Overflow;
@@ -196,33 +237,54 @@ namespace WingCommand
             if (!IsFinite(inverse) || !IsFinite(at) || !IsFinite(radius))
             {
                 HideObject(ghost);
+                HideObject(ghostSpoke);
                 HideObject(ghostLabel);
                 return;
             }
+            bool isAwacs = input.DragIsAwacs;
+            Color tint = isAwacs ? new Color(0.30f, 0.85f, 1f, 0.92f) : new Color(1f, 1f, 1f, 0.9f);
+            float drawRadius = Mathf.Max(radius, NodeSize * inverse);
             ghost.rectTransform.localPosition = at;
-            ghost.SetRing(Mathf.Max(radius, NodeSize * inverse), 1.4f * inverse, 0.7f * inverse, nextDashed: true, nextFillAlpha: 0.05f);
-            ghost.color = new Color(1f, 1f, 1f, 0.9f);
-            ghostLabel.rectTransform.localPosition = at + new Vector3(7f, 3f, 0f) * inverse;
+            ghost.SetRing(drawRadius, (isAwacs ? 1.6f : 1.4f) * inverse, 0.7f * inverse, nextDashed: true, nextFillAlpha: isAwacs ? 0.06f : 0.05f);
+            ghost.color = tint;
+
+            Vector3 dir = At(map, input.DragNowX, input.DragNowZ) - at;
+            if (IsFinite(dir) && dir.sqrMagnitude > 1e-4f)
+            {
+                ghostSpoke.rectTransform.localPosition = at;
+                ghostSpoke.rectTransform.localRotation = Quaternion.Euler(0f, 0f, Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg);
+                ghostSpoke.SetSegment(drawRadius, 1.3f * inverse, nextDashed: true, 6f * inverse, 4f * inverse, nextShowChevron: false, 0f);
+                ghostSpoke.color = tint;
+                Show(ghostSpoke.gameObject);
+            }
+            else
+            {
+                HideObject(ghostSpoke);
+            }
+
+            ghostLabel.rectTransform.localPosition = at + new Vector3(0f, drawRadius + 6f * inverse, 0f);
             ghostLabel.rectTransform.localScale = Vector3.one * inverse;
-            if (!Mathf.Approximately(ghostRadius, input.DragRadius) || ghostMode != input.Mode)
+            ghostLabel.color = tint;
+            if (!Mathf.Approximately(ghostRadius, input.DragRadius) || ghostIsAwacs != isAwacs)
             {
                 ghostRadius = input.DragRadius;
-                ghostMode = input.Mode;
+                ghostIsAwacs = isAwacs;
                 string rText = "R " + (input.DragRadius / 1000f).ToString("0.0", CultureInfo.InvariantCulture) + " KM";
-                ghostLabel.text = input.Mode == MapMode.Awacs ? "AWACS · " + rText : rText;
+                ghostLabel.text = isAwacs ? "AWACS · " + rText : rText;
             }
             Show(ghost.gameObject);
             Show(ghostLabel.gameObject);
         }
 
-        private void Collect(WmcContext c, bool wmcVisible)
+        private void Collect(WmcContext c, bool wmcVisible, bool maximized)
         {
             legs.Clear();
             rings.Clear();
             legColors.Clear();
             ringColors.Clear();
+            bool client = WingNet.ClientOnly || (c != null && c.Client);
             WingService w = WingService.Instance;
-            if (w != null && w.Selection != null && !c.Client)
+            if (w != null && w.Selection != null && !client)
                 for (int e = 0; e < ElementRoster.MaxElements; e++)
                 {
                     if (!w.Roster.InUse(e)) continue;
@@ -232,7 +294,7 @@ namespace WingCommand
                     while (legColors.Count < legs.Count) legColors.Add(ElementColor(e));
                     while (ringColors.Count < rings.Count) ringColors.Add(ElementColor(e));
                 }
-            if (wmcVisible && c.Draft.Count > 0)
+            if (maximized && wmcVisible && c != null && c.Draft.Count > 0)
             {
                 Vec3 from = WmcMapInput.From(c, out float speed);
                 RouteView.Draft(c.Draft, from, speed, legs);
@@ -240,17 +302,17 @@ namespace WingCommand
             }
             WingPlans plans = WingPlans.Instance;
             WmcPanel panel = WmcPanel.Instance;
-            bool planShowing = wmcVisible && panel != null && panel.PlanShowing;
-            if (w != null && plans != null && !c.Client && (planShowing || plans.Running))
+            bool planShowing = maximized && wmcVisible && panel != null && panel.PlanShowing;
+            if (w != null && plans != null && !client && (planShowing || plans.Running))
                 CollectPlan(w, plans, planShowing ? panel.Plan.SelectedLane : -1, planShowing ? panel.Plan.SelectedStep : -1);
-            if (w != null && !c.Client)
-                CollectSelectedMemberPaths(w, c, wmcVisible);
+            if (w != null && !client)
+                CollectSelectedMemberPaths(w, c, wmcVisible, maximized);
         }
 
-        private void CollectSelectedMemberPaths(WingService w, WmcContext c, bool wmcVisible)
+        private void CollectSelectedMemberPaths(WingService w, WmcContext c, bool wmcVisible, bool maximized)
         {
             pathIds.Clear();
-            if (wmcVisible)
+            if (maximized && wmcVisible)
             {
                 if (c != null && c.Selection.Count > 0)
                 {
@@ -273,6 +335,18 @@ namespace WingCommand
                             if (!pathIds.Contains(id)) pathIds.Add(id);
                         }
                     }
+                }
+            }
+
+            bool miniUnselectedFallback = !maximized && pathIds.Count == 0;
+            if (miniUnselectedFallback)
+            {
+                for (int i = 0; i < w.Members.Count; i++)
+                {
+                    WingMember m = w.Members[i];
+                    if (m.Released || !m.Alive || (object)m.Aircraft == null) continue;
+                    uint id = m.Aircraft.persistentID.Id;
+                    if (!pathIds.Contains(id)) pathIds.Add(id);
                 }
             }
 
@@ -390,6 +464,7 @@ namespace WingCommand
                     input.State = MemberPathState.Formation;
                 }
 
+                if (miniUnselectedFallback && !MemberPathView.ShowUnselectedOnMiniRadar(in input)) continue;
                 int legStart = legs.Count, ringStart = rings.Count;
                 MemberPathTone tone = MemberPathView.Build(in input, legs, rings);
                 Color pathColor = tone == MemberPathTone.Attack ? WingMarkers.TargetColor
@@ -483,27 +558,38 @@ namespace WingCommand
 
         private static float Inverse(DynamicMap map) => 1f / Mathf.Max(0.01f, map.mapImage.transform.localScale.x);
 
-        private Vector3 At(DynamicMap map, float x, float z) => WmcMapProjection.At(map, layer, x, z);
+        private Vector3 At(DynamicMap map, float x, float z, bool allowRelief = true)
+        {
+            if (!allowRelief)
+            {
+                float f = map.mapDisplayFactor;
+                return new Vector3(x * f, z * f, 0f);
+            }
+            return WmcMapProjection.At(map, layer, x, z);
+        }
 
-        private void Draw(DynamicMap map)
+        private void Draw(DynamicMap map, bool maximized)
         {
             float inverse = Inverse(map);
-            bool relief = WmcMapProjection.Relief;
+            bool relief = maximized && WmcMapProjection.Relief;
             drawnInverse = inverse;
-            drawnRevision = WmcMapProjection.Revision;
+            drawnRevision = maximized ? WmcMapProjection.Revision : 0;
+            drawnMaximized = maximized;
+            float chevronScale = maximized ? 5.5f : 4.0f;
             int node = 0, line = 0;
             for (int i = 0; i < legs.Count; i++)
             {
                 RouteLeg l = legs[i];
                 Color color = legColors[i];
                 bool activeLeg = l.Active && !l.Closing;
-                float width = (activeLeg ? (l.Wide ? 2.4f : 1.7f) : (l.Wide ? 1.8f : 1.25f)) * inverse;
+                float width = (activeLeg ? (l.Wide ? 2.4f : 1.7f) : (l.Wide ? 1.8f : 1.25f))
+                    * (maximized ? 1f : MiniRadarWidthScale) * inverse;
                 Color lineColor = color;
-                lineColor.a *= activeLeg ? 0.88f : l.Closing ? 0.45f : 0.60f;
-                Vector3 to = At(map, l.ToX, l.ToZ);
-                Segment(line++, At(map, l.FromX, l.FromZ), to, width, lineColor,
-                    dashed: !activeLeg, showChevron: !l.Closing && !l.NoChevron, inverse: inverse);
-                if (l.Number <= 0) continue;
+                lineColor.a *= (activeLeg ? 0.88f : l.Closing ? 0.45f : 0.60f) * (maximized ? 1f : MiniRadarLegAlpha);
+                Vector3 to = At(map, l.ToX, l.ToZ, maximized);
+                Segment(line++, At(map, l.FromX, l.FromZ, maximized), to, width, lineColor,
+                    dashed: !activeLeg, showChevron: !l.Closing && !l.NoChevron, inverse: inverse, chevronScale: chevronScale);
+                if (!maximized || l.Number <= 0) continue;
                 Image n = Node(node);
                 n.rectTransform.localPosition = to;
                 n.rectTransform.sizeDelta = Vector2.one * NodeSize * inverse;
@@ -545,15 +631,21 @@ namespace WingCommand
                 }
                 else
                 {
-                    color.a *= g.Guard ? 0.65f : g.Awacs ? 0.82f : 0.58f;
+                    color.a *= maximized
+                        ? (g.Guard ? 0.65f : g.Awacs ? 0.82f : 0.58f)
+                        : (g.Awacs ? MiniRadarAwacsRingAlpha : MiniRadarRingAlpha);
                     WmcVectorRingGraphic r = RingGraphic(ringShown++);
-                    r.rectTransform.localPosition = At(map, g.X, g.Z);
+                    r.rectTransform.localPosition = At(map, g.X, g.Z, maximized);
                     float radiusLocal = Mathf.Max(g.Radius * map.mapDisplayFactor, NodeSize * inverse);
-                    r.SetRing(radiusLocal, (g.Awacs ? 1.6f : 1.4f) * inverse, 0.7f * inverse, nextDashed: true, nextFillAlpha: g.Guard ? 0.055f : g.Awacs ? 0.04f : 0f);
+                    float ringStroke = (maximized ? (g.Awacs ? 1.6f : 1.4f) : (g.Awacs ? 1.25f : 1.05f)) * inverse;
+                    float fillAlpha = maximized
+                        ? (g.Guard ? 0.055f : g.Awacs ? 0.04f : 0f)
+                        : (g.Awacs ? 0.025f : g.Guard ? 0.02f : 0f);
+                    r.SetRing(radiusLocal, ringStroke, 0.7f * inverse, nextDashed: true, nextFillAlpha: fillAlpha);
                     if (r.color != color) r.color = color;
                     Show(r.gameObject);
                 }
-                if (!string.IsNullOrEmpty(g.Label))
+                if (maximized && !string.IsNullOrEmpty(g.Label))
                 {
                     int idx = ringLabelShown++;
                     TMP_Text rLabel = RingLabel(idx);
@@ -583,7 +675,7 @@ namespace WingCommand
         }
 
         private void Segment(int i, Vector3 from, Vector3 to, float width, Color color,
-            bool dashed, bool showChevron, float inverse)
+            bool dashed, bool showChevron, float inverse, float chevronScale = 5.5f)
         {
             WmcRouteLineGraphic line = Line(i);
             Vector3 d = to - from;
@@ -596,7 +688,7 @@ namespace WingCommand
             RectTransform rt = line.rectTransform;
             rt.localPosition = from;
             rt.localRotation = Quaternion.Euler(0f, 0f, Mathf.Atan2(d.y, d.x) * Mathf.Rad2Deg);
-            line.SetSegment(len, width, dashed, 8f * inverse, 6f * inverse, showChevron, 5.5f * inverse);
+            line.SetSegment(len, width, dashed, 8f * inverse, 6f * inverse, showChevron, chevronScale * inverse);
             if (line.color != color) line.color = color;
             Show(line.gameObject);
         }
@@ -643,11 +735,13 @@ namespace WingCommand
             foreach (TMP_Text t in ringLabels) HideObject(t);
             HideObject(ping);
             HideObject(ghost);
+            HideObject(ghostSpoke);
             HideObject(ghostLabel);
             HideObject(armedLine);
             HideObject(armedTag);
             pingStart = -1f;
             shown = false;
+            drawnMaximized = false;
         }
 
         /// <summary>Drops the pools (a new map, or the panel reset); the objects go with their layer.</summary>
@@ -660,15 +754,17 @@ namespace WingCommand
             foreach (TMP_Text t in ringLabels) if (t != null) Object.Destroy(t.gameObject);
             if (ping != null) Object.Destroy(ping.gameObject);
             if (ghost != null) Object.Destroy(ghost.gameObject);
+            if (ghostSpoke != null) Object.Destroy(ghostSpoke.gameObject);
             if (ghostLabel != null) Object.Destroy(ghostLabel.gameObject);
             if (armedLine != null) Object.Destroy(armedLine.gameObject);
             if (armedTag != null) Object.Destroy(armedTag.gameObject);
             ghost = null;
+            ghostSpoke = null;
             ghostLabel = null;
             armedLine = null;
             armedTag = null;
             ghostRadius = -1f;
-            ghostMode = MapMode.Off;
+            ghostIsAwacs = false;
             lines.Clear();
             nodes.Clear();
             labels.Clear();
@@ -680,6 +776,7 @@ namespace WingCommand
             layer = null;
             pingStart = -1f;
             shown = false;
+            drawnMaximized = false;
         }
 
         private void Rebind(DynamicMap map)

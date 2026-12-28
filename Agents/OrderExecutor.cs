@@ -60,7 +60,9 @@ namespace WingCommand
             // A LAND or CARGO point needs a helicopter among those it goes to; refused before anyone detaches.
             if (Settles(o.Task, out bool cargo) && !w.CanSettle(Who(w, o.Scope), cargo, out string why))
                 return OrderResult.Refused("Cannot land there: " + why);
-            if (o.Scope.Kind == ScopeKind.Wing && w.HasActiveAwacs && w.HasNonAwacsMembers)
+            bool allNonAwacs = o.Scope.Kind == ScopeKind.Wing
+                || (o.Scope.Kind == ScopeKind.Members && CoversAllNonAwacs(w, o.Scope.Members));
+            if (allNonAwacs && w.HasActiveAwacs && w.HasNonAwacsMembers && !w.IsAwacsElement(0))
             {
                 for (int e = 1; e < ElementRoster.MaxElements; e++)
                     if (w.Roster.InUse(e) && !w.IsAwacsElement(e)) w.MergeElement(e, o.Reason);
@@ -198,7 +200,9 @@ namespace WingCommand
                         w.MergeElement(e, reason);
                         break;
                     }
-            if (scope.Kind == ScopeKind.Element && scope.Element == 0 && w.Planner.Active) w.OrderElement(0, WingTask.Form(), reason);
+            bool cancelA = w.Planner.Active && !w.IsAwacsElement(0)
+                && ((scope.Kind == ScopeKind.Element && scope.Element == 0) || AllElementMembersChosen(w, 0, chosen));
+            if (cancelA) w.OrderElement(0, WingTask.Form(), reason);
             Func<WingMember, bool> these = chosen.Contains;
             w.Disengage(these);
             w.TakeOff(these);
@@ -210,7 +214,7 @@ namespace WingCommand
         {
             switch (o.Kind)
             {
-                case OrderKind.Rtb: return Recover(w, RecoveryIntent.Rtb, "returning to base", who);
+                case OrderKind.Rtb: return RecoverScope(w, o.Scope, RecoveryIntent.Rtb, "returning to base", who);
                 case OrderKind.Ecm:
                 {
                     int n = w.Ecm(who, out bool started);
@@ -251,7 +255,7 @@ namespace WingCommand
                     string why = w.Eject(m);
                     return why == null ? OrderResult.Acked(name + " ejecting") : OrderResult.Refused($"Cannot eject {name}: {why}");
                 }
-                case OrderKind.Refit: return Recover(w, RecoveryIntent.Refit, "going to refit", who);
+                case OrderKind.Refit: return RecoverScope(w, o.Scope, RecoveryIntent.Refit, "going to refit", who);
                 case OrderKind.Engage:
                 {
                     if (!w.MayEngage(out int hostiles, out int members))
@@ -505,11 +509,47 @@ namespace WingCommand
             return (WingDoctrine.ValueName(axis, v) ?? "?").ToUpperInvariant();
         }
 
-        private static OrderResult Recover(WingService w, RecoveryIntent intent, string what, Func<WingMember, bool> who)
+        private static bool CoversAllNonAwacs(WingService w, uint[] members)
         {
-            int n = w.RecoverAll(intent, who);
-            return n > 0 ? OrderResult.Acked($"{n} wingm{(n == 1 ? "an" : "en")} {what}")
-                : OrderResult.Refused("No wingman can go: no friendly field, or already going");
+            if (members == null || members.Length == 0) return false;
+            int nonAwacsSeen = 0;
+            foreach (WingMember m in w.Members)
+            {
+                if (m.Released || !m.Alive || (object)m.Aircraft == null) continue;
+                bool listed = Array.IndexOf(members, m.Aircraft.persistentID.Id) >= 0;
+                if (w.IsAwacs(m))
+                {
+                    if (listed) return false;
+                }
+                else
+                {
+                    if (!listed) return false;
+                    nonAwacsSeen++;
+                }
+            }
+            return nonAwacsSeen > 0;
+        }
+
+        private static bool AllElementMembersChosen(WingService w, int element, List<WingMember> chosen)
+        {
+            int total = 0;
+            foreach (WingMember m in w.Members)
+            {
+                if (m.Released || !m.Alive || w.ElementOf(m) != element) continue;
+                total++;
+                if (!chosen.Contains(m)) return false;
+            }
+            return total > 0;
+        }
+
+        private static OrderResult RecoverScope(WingService w, in WingScope scope, RecoveryIntent intent, string what, Func<WingMember, bool> who)
+        {
+            bool keepAwacs = scope.Kind == ScopeKind.Wing && w.HasActiveAwacs && w.HasNonAwacsMembers;
+            Func<WingMember, bool> filtered = keepAwacs ? (m => !w.IsAwacs(m)) : who;
+            int n = w.RecoverAll(intent, filtered);
+            if (n <= 0) return OrderResult.Refused("No wingman can go: no friendly field, or already going");
+            string suffix = keepAwacs ? " (AWACS stays on station)" : "";
+            return OrderResult.Acked($"{n} wingm{(n == 1 ? "an" : "en")} {what}{suffix}");
         }
 
         /// <summary>Wingmen always launch from a field (spec M3 §3). A requisition (spec WMC rebuild §SUPPLY) names its airframe,

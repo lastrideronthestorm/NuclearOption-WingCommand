@@ -63,6 +63,16 @@ namespace WingCommand
         private const float ApproachRingRadius = 500f;
         private const float SettleRingRadius = 250f;
 
+        /// <summary>Whether an unselected wingman's path should render on the HUD mini-radar: shows active maneuvers and
+        /// transitions (rejoining, task/AWACS, combat, evading, RTB/refit, settling, grounded, hold-overhead) while suppressing
+        /// close-in steady formation arcs right beside the player to avoid clutter.</summary>
+        public static bool ShowUnselectedOnMiniRadar(in MemberPathInput m)
+        {
+            if (m.State != MemberPathState.Formation) return true;
+            if (m.Behaviour == BehaviourId.HoldOverhead) return true;
+            return m.HasSlot && HorizontalDist(m.Pos, m.SlotPos) > FormationJoinThreshold;
+        }
+
         public static MemberPathTone Build(in MemberPathInput m, List<RouteLeg> legs, List<RouteRing> rings)
         {
             string badge = string.IsNullOrEmpty(m.Badge) ? "W" : m.Badge;

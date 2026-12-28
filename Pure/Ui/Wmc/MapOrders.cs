@@ -70,6 +70,7 @@ namespace WingCommand
                 case MapMode.Off: return null;
                 case MapMode.Attack: return "ATTACK · " + scope + " · RIGHT-CLICK AN ENEMY (SHIFT ADDS)";
                 case MapMode.Route: return "ROUTE · " + scope + " · RIGHT-CLICK TO ADD POINTS, THEN SEND";
+                case MapMode.Awacs: return "AWACS · " + scope + " · RIGHT-CLICK OR DRAG RADIUS";
                 default: return Label(mode) + " · " + scope + " · RIGHT-CLICK THE MAP";
             }
         }

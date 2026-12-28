@@ -216,5 +216,34 @@ namespace WingCommand.PureTests
             Assert.Single(legs);
             Assert.Equal("A2 · EVADE", legs[0].Text);
         }
+
+        [Fact]
+        public void MiniRadarFilterShowsActiveTransitionsAndSkipsCloseSteadyFormation()
+        {
+            var steadyClose = new MemberPathInput
+            {
+                State = MemberPathState.Formation,
+                Behaviour = BehaviourId.StationKeep,
+                Pos = new Vec3(50f, 1000f, 50f),
+                HasSlot = true,
+                SlotPos = new Vec3(0f, 1000f, 0f),
+            };
+            Assert.False(MemberPathView.ShowUnselectedOnMiniRadar(in steadyClose));
+
+            var rejoining = steadyClose;
+            rejoining.Pos = new Vec3(500f, 1000f, 0f);
+            Assert.True(MemberPathView.ShowUnselectedOnMiniRadar(in rejoining));
+
+            var hold = steadyClose;
+            hold.Behaviour = BehaviourId.HoldOverhead;
+            Assert.True(MemberPathView.ShowUnselectedOnMiniRadar(in hold));
+
+            Assert.True(MemberPathView.ShowUnselectedOnMiniRadar(new MemberPathInput { State = MemberPathState.Task }));
+            Assert.True(MemberPathView.ShowUnselectedOnMiniRadar(new MemberPathInput { State = MemberPathState.Engaged }));
+            Assert.True(MemberPathView.ShowUnselectedOnMiniRadar(new MemberPathInput { State = MemberPathState.Defending }));
+            Assert.True(MemberPathView.ShowUnselectedOnMiniRadar(new MemberPathInput { State = MemberPathState.Recovering }));
+            Assert.True(MemberPathView.ShowUnselectedOnMiniRadar(new MemberPathInput { State = MemberPathState.Settling }));
+            Assert.True(MemberPathView.ShowUnselectedOnMiniRadar(new MemberPathInput { State = MemberPathState.Grounded }));
+        }
     }
 }

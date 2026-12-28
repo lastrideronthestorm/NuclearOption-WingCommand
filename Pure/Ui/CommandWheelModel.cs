@@ -8,6 +8,22 @@ namespace WingCommand
     /// <summary>The five core wingman orders on the basic radial command wheel.</summary>
     internal enum BasicWingOrder : byte { FormUp = 0, AttackTarget = 1, Engage = 2, OrbitHere = 3, Rtb = 4 }
 
+    internal struct WheelMemberInfo
+    {
+        public uint Id;
+        public int Element;
+        public bool IsAwacs;
+        public bool InRawScope;
+    }
+
+    internal struct WheelScopeResult
+    {
+        public bool HasTarget;
+        public bool AwacsOnly;
+        public int Count;
+        public WingScope Scope;
+    }
+
     internal readonly struct WheelSlice
     {
         public readonly BasicWingOrder Order;
@@ -195,22 +211,104 @@ namespace WingCommand
                 ? Slices[hoveredIndex].Label
                 : (SquadronIdentity.SquadronTitle(squadron) ?? "WING COMMAND");
 
-        public static string FormatCenterSubtitle(int hoveredIndex, int wingCount, string formationCode, bool hasTarget, string targetName)
+        /// <summary>Resolves the effective command-wheel scope after stripping all active AWACS members. Returns
+        /// <c>HasTarget = false</c> when no non-AWACS members are in scope.</summary>
+        public static WheelScopeResult ResolveWheelScope(WheelMemberInfo[] members, int count, bool buildScope = true)
+        {
+            if (members == null || count <= 0) return default;
+            int n = Math.Min(count, members.Length);
+            int nonAwacsInScope = 0, awacsInScope = 0, totalNonAwacs = 0, totalAwacs = 0;
+            int singleElement = -1;
+            for (int i = 0; i < n; i++)
+            {
+                WheelMemberInfo m = members[i];
+                if (m.IsAwacs)
+                {
+                    totalAwacs++;
+                    if (m.InRawScope) awacsInScope++;
+                    continue;
+                }
+                totalNonAwacs++;
+                if (!m.InRawScope) continue;
+                nonAwacsInScope++;
+                if (singleElement == -1) singleElement = m.Element;
+                else if (singleElement >= 0 && singleElement != m.Element) singleElement = -2;
+            }
+            if (nonAwacsInScope == 0)
+            {
+                return new WheelScopeResult
+                {
+                    HasTarget = false,
+                    AwacsOnly = awacsInScope > 0 || totalAwacs > 0,
+                    Count = 0,
+                    Scope = default,
+                };
+            }
+            if (!buildScope)
+            {
+                return new WheelScopeResult
+                {
+                    HasTarget = true,
+                    AwacsOnly = false,
+                    Count = nonAwacsInScope,
+                    Scope = default,
+                };
+            }
+            if (totalAwacs == 0 && nonAwacsInScope == totalNonAwacs)
+            {
+                return new WheelScopeResult
+                {
+                    HasTarget = true,
+                    AwacsOnly = false,
+                    Count = nonAwacsInScope,
+                    Scope = WingScope.Wing,
+                };
+            }
+            if (singleElement >= 0)
+            {
+                int elemTotal = 0;
+                for (int i = 0; i < n; i++)
+                    if (members[i].Element == singleElement) elemTotal++;
+                if (elemTotal == nonAwacsInScope)
+                {
+                    return new WheelScopeResult
+                    {
+                        HasTarget = true,
+                        AwacsOnly = false,
+                        Count = nonAwacsInScope,
+                        Scope = WingScope.OfElement(singleElement),
+                    };
+                }
+            }
+            var ids = new uint[nonAwacsInScope];
+            int k = 0;
+            for (int i = 0; i < n; i++)
+                if (members[i].InRawScope && !members[i].IsAwacs) ids[k++] = members[i].Id;
+            return new WheelScopeResult
+            {
+                HasTarget = true,
+                AwacsOnly = false,
+                Count = nonAwacsInScope,
+                Scope = WingScope.OfMembers(ids),
+            };
+        }
+
+        public static string FormatCenterSubtitle(int hoveredIndex, int wingCount, string formationCode, bool hasTarget, string targetName, bool awacsOnly = false)
         {
             if (hoveredIndex >= 0 && hoveredIndex < Slices.Length && Slices[hoveredIndex].RequiresTarget)
                 return RadialSelection.FormatTargetSubtitle(hasTarget, targetName, "NO TARGET LOCKED");
             if (wingCount <= 0)
-                return "NO WINGMEN · OPEN WMC";
+                return awacsOnly ? "AWACS ON STATION · USE WMC" : "NO WINGMEN · OPEN WMC";
             string countText = wingCount == 1 ? "1 WINGMAN" : wingCount.ToString(System.Globalization.CultureInfo.InvariantCulture) + " WINGMEN";
             string form = string.IsNullOrWhiteSpace(formationCode) ? "FORM" : formationCode;
             return countText + " · " + form;
         }
 
-        public static string FormatCompactSubtitle(int hoveredIndex, int wingCount, bool hasTarget, string targetName)
+        public static string FormatCompactSubtitle(int hoveredIndex, int wingCount, bool hasTarget, string targetName, bool awacsOnly = false)
         {
             if (hoveredIndex >= 0 && hoveredIndex < Slices.Length && Slices[hoveredIndex].RequiresTarget)
                 return hasTarget && !string.IsNullOrWhiteSpace(targetName) ? targetName.ToUpperInvariant() : "NO TARGET";
-            if (wingCount <= 0) return "NO WINGMEN";
+            if (wingCount <= 0) return awacsOnly ? "AWACS ONLY" : "NO WINGMEN";
             return wingCount.ToString(System.Globalization.CultureInfo.InvariantCulture) + " WNG";
         }
     }

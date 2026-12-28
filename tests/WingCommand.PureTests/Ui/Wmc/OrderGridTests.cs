@@ -94,6 +94,7 @@ namespace WingCommand.PureTests
             Assert.True(OrderGrid.HasHere(GridOrder.Orbit));
             Assert.True(OrderGrid.HasHere(GridOrder.Hold));
             Assert.True(OrderGrid.HasHere(GridOrder.Awacs));
+            Assert.Equal(GridInput.Area, OrderGrid.Awacs.Input);
             Assert.Equal(MapMode.Awacs, OrderGrid.Awacs.Map);
             Assert.False(OrderGrid.HasHere(GridOrder.Move));
             Assert.False(OrderGrid.HasHere(GridOrder.Attack));

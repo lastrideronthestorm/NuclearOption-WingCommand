@@ -72,7 +72,7 @@ namespace WingCommand.PureTests
         {
             Assert.True(MapOrders.Consumes(MapMode.Awacs, false, false));
             Assert.Equal(MapClick.Awacs, MapOrders.Resolve(MapMode.Awacs, false, MapPointer.Empty, false));
-            Assert.Equal("AWACS · WING · RIGHT-CLICK THE MAP", MapOrders.Prompt(MapMode.Awacs, "WING"));
+            Assert.Equal("AWACS · WING · RIGHT-CLICK OR DRAG RADIUS", MapOrders.Prompt(MapMode.Awacs, "WING"));
         }
 
         [Fact]

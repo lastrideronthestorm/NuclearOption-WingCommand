@@ -64,6 +64,7 @@ namespace WingCommand
         private static readonly Image[] icons = new Image[CommandWheelModel.SliceCount];
         private static readonly TMP_Text[] labels = new TMP_Text[CommandWheelModel.SliceCount];
         private static Sprite proceduralRing, proceduralOuterBorder, proceduralDisc;
+        private static readonly WheelMemberInfo[] wheelMembersScratch = new WheelMemberInfo[FormationCatalog.MaxSlots];
         private static bool built;
 
         private HotasBinding stickBinding;
@@ -614,11 +615,19 @@ namespace WingCommand
 
         private void Execute(int index)
         {
+            WheelScopeResult target = ResolveWheelScope(WingService.Instance, buildScope: true);
+            if (!target.HasTarget)
+            {
+                AvUiSound.Play(AvUiCue.Caution);
+                WingToast.Show(target.AwacsOnly ? "AWACS stays on station — command it from WMC" : "No wingmen in the wing");
+                return;
+            }
+
             flashed = index;
             flashUntil = Time.unscaledTime + FlashSeconds;
             AvUiSound.Play(AvUiCue.Confirm);
 
-            WingScope scope = ActiveScope();
+            WingScope scope = target.Scope;
             switch (CommandWheelModel.Slices[index].Order)
             {
                 case BasicWingOrder.FormUp: WingCommands.FormUp(scope); break;
@@ -629,12 +638,34 @@ namespace WingCommand
             }
         }
 
-        private static WingScope ActiveScope()
+        private static WheelScopeResult ResolveWheelScope(WingService wing, bool buildScope)
         {
+            if (wing == null) return default;
             WmcPanel panel = WmcPanel.Instance;
-            if (DynamicMap.mapMaximized && panel != null && panel.Visible && panel.Context.Selection.Count > 0)
-                return panel.Context.Scope;
-            return default;
+            WingScope raw = DynamicMap.mapMaximized && panel != null && panel.Visible && panel.Context.Selection.Count > 0
+                ? panel.Context.Scope
+                : WingScope.Wing;
+
+            int n = 0;
+            for (int i = 0; i < wing.Members.Count && n < wheelMembersScratch.Length; i++)
+            {
+                WingMember m = wing.Members[i];
+                if (m.Released || !m.Alive || (object)m.Aircraft == null) continue;
+                uint id = m.Aircraft.persistentID.Id;
+                int elem = wing.ElementOf(m);
+                bool inRaw = raw.Kind == ScopeKind.Wing
+                    || (raw.Kind == ScopeKind.Element
+                        ? elem == raw.Element
+                        : raw.Members != null && Array.IndexOf(raw.Members, id) >= 0);
+                wheelMembersScratch[n++] = new WheelMemberInfo
+                {
+                    Id = id,
+                    Element = elem,
+                    IsAwacs = wing.IsAwacs(m),
+                    InRawScope = inRaw,
+                };
+            }
+            return CommandWheelModel.ResolveWheelScope(wheelMembersScratch, n, buildScope);
         }
 
         private void UpdateFade(float dt)
@@ -656,11 +687,9 @@ namespace WingCommand
         {
             if (!built) return;
             bool hasTarget = TryGetLockedEnemyName(out string targetName);
-            WingService wing = WingService.Instance;
-            int count = 0;
-            if (wing != null)
-                foreach (WingMember m in wing.Members)
-                    if (!m.Released && m.Alive) count++;
+            WheelScopeResult target = ResolveWheelScope(WingService.Instance, buildScope: false);
+            int count = target.Count;
+            bool awacsOnly = target.AwacsOnly;
 
             Color idleIcon = new Color(0.84f, 0.88f, 0.90f, 0.88f);
             Color warmActive = new Color(1.0f, 0.92f, 0.72f, 1.0f);
@@ -702,7 +731,7 @@ namespace WingCommand
             }
             if (hubSubtitle != null)
             {
-                hubSubtitle.text = CommandWheelModel.FormatCompactSubtitle(hovered, count, hasTarget, targetName);
+                hubSubtitle.text = CommandWheelModel.FormatCompactSubtitle(hovered, count, hasTarget, targetName, awacsOnly);
                 hubSubtitle.color = new Color(0.70f, 0.75f, 0.78f, 0.85f);
             }
         }

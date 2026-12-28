@@ -131,7 +131,7 @@ namespace WingCommand
             v.Type.fontSize = 10f;
             v.Sub = WmcKit.Text(rt, new Rect(58f, -19f, 154f, 14f), "row-sub");
             v.Sub.fontSize = 10f;
-            v.Sub.overflowMode = TextOverflowModes.Ellipsis;
+            v.Sub.overflowMode = TextOverflowModes.Truncate;
 
             // Fuel & Ammo mini-bars + right-aligned tabular %
             const float barX = 230f, barW = 54f, pctX = 288f, pctW = 34f;

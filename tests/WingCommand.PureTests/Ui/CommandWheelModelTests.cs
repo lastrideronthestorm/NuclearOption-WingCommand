@@ -243,5 +243,124 @@ namespace WingCommand.PureTests
             Assert.True(armed);
             Assert.False(sticky);
         }
+
+        [Fact]
+        public void ResolveWheelScopeExcludesAwacsAcrossMixedAndMultiElementWings()
+        {
+            // Mixed wing: #2 AWACS in B (1), #3 and #4 fighters in A (0), all in raw scope -> collapses to element A.
+            var mixed = new[]
+            {
+                new WheelMemberInfo { Id = 2u, Element = 1, IsAwacs = true, InRawScope = true },
+                new WheelMemberInfo { Id = 3u, Element = 0, IsAwacs = false, InRawScope = true },
+                new WheelMemberInfo { Id = 4u, Element = 0, IsAwacs = false, InRawScope = true },
+            };
+            WheelScopeResult rMixed = CommandWheelModel.ResolveWheelScope(mixed, mixed.Length);
+            Assert.True(rMixed.HasTarget);
+            Assert.False(rMixed.AwacsOnly);
+            Assert.Equal(2, rMixed.Count);
+            Assert.Equal(ScopeKind.Element, rMixed.Scope.Kind);
+            Assert.Equal(0, rMixed.Scope.Element);
+
+            // Multi-element non-AWACS + AWACS -> keeps explicit member IDs for non-AWACS only.
+            var multi = new[]
+            {
+                new WheelMemberInfo { Id = 2u, Element = 1, IsAwacs = true, InRawScope = true },
+                new WheelMemberInfo { Id = 3u, Element = 0, IsAwacs = false, InRawScope = true },
+                new WheelMemberInfo { Id = 4u, Element = 2, IsAwacs = false, InRawScope = true },
+            };
+            WheelScopeResult rMulti = CommandWheelModel.ResolveWheelScope(multi, multi.Length);
+            Assert.True(rMulti.HasTarget);
+            Assert.False(rMulti.AwacsOnly);
+            Assert.Equal(2, rMulti.Count);
+            Assert.Equal(ScopeKind.Members, rMulti.Scope.Kind);
+            Assert.Equal(new[] { 3u, 4u }, rMulti.Scope.Members);
+        }
+
+        [Fact]
+        public void ResolveWheelScopeHandlesAwacsOnlyAndEmptyWings()
+        {
+            var awacsOnlyWing = new[]
+            {
+                new WheelMemberInfo { Id = 2u, Element = 1, IsAwacs = true, InRawScope = true },
+            };
+            WheelScopeResult rOnly = CommandWheelModel.ResolveWheelScope(awacsOnlyWing, awacsOnlyWing.Length);
+            Assert.False(rOnly.HasTarget);
+            Assert.True(rOnly.AwacsOnly);
+            Assert.Equal(0, rOnly.Count);
+
+            var awacsSelected = new[]
+            {
+                new WheelMemberInfo { Id = 2u, Element = 1, IsAwacs = true, InRawScope = true },
+                new WheelMemberInfo { Id = 3u, Element = 0, IsAwacs = false, InRawScope = false },
+            };
+            WheelScopeResult rSel = CommandWheelModel.ResolveWheelScope(awacsSelected, awacsSelected.Length);
+            Assert.False(rSel.HasTarget);
+            Assert.True(rSel.AwacsOnly);
+            Assert.Equal(0, rSel.Count);
+
+            WheelScopeResult rEmpty = CommandWheelModel.ResolveWheelScope(Array.Empty<WheelMemberInfo>(), 0);
+            Assert.False(rEmpty.HasTarget);
+            Assert.False(rEmpty.AwacsOnly);
+            Assert.Equal(0, rEmpty.Count);
+        }
+
+        [Fact]
+        public void ResolveWheelScopeNeverCollapsesPartialOrSharedElements()
+        {
+            // Mixed WMC sub-selection (#2 AWACS + #3 fighter, #4 fighter unselected) -> only #3.
+            var partial = new[]
+            {
+                new WheelMemberInfo { Id = 2u, Element = 1, IsAwacs = true, InRawScope = true },
+                new WheelMemberInfo { Id = 3u, Element = 0, IsAwacs = false, InRawScope = true },
+                new WheelMemberInfo { Id = 4u, Element = 0, IsAwacs = false, InRawScope = false },
+            };
+            WheelScopeResult rPartial = CommandWheelModel.ResolveWheelScope(partial, partial.Length);
+            Assert.True(rPartial.HasTarget);
+            Assert.Equal(1, rPartial.Count);
+            Assert.Equal(ScopeKind.Members, rPartial.Scope.Kind);
+            Assert.Equal(new[] { 3u }, rPartial.Scope.Members);
+
+            // Defensive shared element: #2 AWACS and #3 non-AWACS both in element 0 -> only #3.
+            var shared = new[]
+            {
+                new WheelMemberInfo { Id = 2u, Element = 0, IsAwacs = true, InRawScope = true },
+                new WheelMemberInfo { Id = 3u, Element = 0, IsAwacs = false, InRawScope = true },
+            };
+            WheelScopeResult rShared = CommandWheelModel.ResolveWheelScope(shared, shared.Length);
+            Assert.True(rShared.HasTarget);
+            Assert.Equal(1, rShared.Count);
+            Assert.Equal(ScopeKind.Members, rShared.Scope.Kind);
+            Assert.Equal(new[] { 3u }, rShared.Scope.Members);
+        }
+
+        [Fact]
+        public void ResolveWheelScopeSupportsNoAwacsWingAndCountOnlyMode()
+        {
+            var noAwacs = new[]
+            {
+                new WheelMemberInfo { Id = 2u, Element = 0, IsAwacs = false, InRawScope = true },
+                new WheelMemberInfo { Id = 3u, Element = 1, IsAwacs = false, InRawScope = true },
+            };
+            WheelScopeResult rWing = CommandWheelModel.ResolveWheelScope(noAwacs, noAwacs.Length);
+            Assert.True(rWing.HasTarget);
+            Assert.False(rWing.AwacsOnly);
+            Assert.Equal(2, rWing.Count);
+            Assert.Equal(ScopeKind.Wing, rWing.Scope.Kind);
+
+            WheelScopeResult rCountOnly = CommandWheelModel.ResolveWheelScope(noAwacs, noAwacs.Length, buildScope: false);
+            Assert.True(rCountOnly.HasTarget);
+            Assert.False(rCountOnly.AwacsOnly);
+            Assert.Equal(2, rCountOnly.Count);
+            Assert.Null(rCountOnly.Scope.Members);
+        }
+
+        [Fact]
+        public void SubtitlesDistinguishAwacsOnlyFromEmptyWing()
+        {
+            Assert.Equal("AWACS ON STATION · USE WMC", CommandWheelModel.FormatCenterSubtitle(0, 0, "FNGR R", false, null, awacsOnly: true));
+            Assert.Equal("NO WINGMEN · OPEN WMC", CommandWheelModel.FormatCenterSubtitle(0, 0, "FNGR R", false, null, awacsOnly: false));
+            Assert.Equal("AWACS ONLY", CommandWheelModel.FormatCompactSubtitle(0, 0, false, null, awacsOnly: true));
+            Assert.Equal("NO WINGMEN", CommandWheelModel.FormatCompactSubtitle(0, 0, false, null, awacsOnly: false));
+        }
     }
 }

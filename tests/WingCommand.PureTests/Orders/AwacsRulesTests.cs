@@ -126,6 +126,15 @@ namespace WingCommand.PureTests
             Assert.Equal(2000f, AwacsRules.CycleOrbitPreset(18000f));
             Assert.Equal(10000f, AwacsRules.CycleOrbitPreset(7500f));
 
+            Assert.Equal(6000f, AwacsRules.NudgeOrbitRadius(5000f, 1));
+            Assert.Equal(4000f, AwacsRules.NudgeOrbitRadius(5000f, -1));
+            Assert.Equal(1500f, AwacsRules.NudgeOrbitRadius(2000f, -1));
+            Assert.Equal(2000f, AwacsRules.NudgeOrbitRadius(1500f, 1));
+            Assert.Equal(13000f, AwacsRules.NudgeOrbitRadius(12400f, 1));
+            Assert.Equal(12000f, AwacsRules.NudgeOrbitRadius(12400f, -1));
+            Assert.Equal(25000f, AwacsRules.NudgeOrbitRadius(25000f, 1));
+            Assert.Equal(1500f, AwacsRules.NudgeOrbitRadius(1500f, -1));
+
             Assert.Equal("R 5.0 KM", AwacsRules.OrbitLabel(5000f));
             Assert.Equal("R 12.5 KM", AwacsRules.OrbitLabel(12500f));
             Assert.Equal("5 KM", AwacsRules.OrbitShortLabel(5000f));

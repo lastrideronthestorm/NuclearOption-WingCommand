@@ -52,6 +52,12 @@ namespace WingCommand
         private readonly List<FormationDefinition> shapeScratch = new List<FormationDefinition>(24);
         private int quickBarKey = int.MinValue;
 
+        private GameObject awacsBarRoot;
+        private AvButton awacsArmBtn, awacsMinusBtn, awacsPlusBtn;
+        private readonly AvButton[] awacsPresetBtns = new AvButton[AwacsRules.OrbitPresets.Length];
+        private TMP_Text awacsRadText;
+        private int awacsBarKey = int.MinValue;
+
         private int bannerKey = int.MinValue;
         private uint bannerAlertId;
 
@@ -140,6 +146,10 @@ namespace WingCommand
             float fy = uy - BezelLayout.CmdUtilRowH - 8f;
             BuildQuickBar(s, fy);
 
+            // Contextual 1-click AWACS control bar (visible when AWACS-capable or active)
+            float ay = fy - BezelLayout.CmdFormBarH - 6f;
+            BuildAwacsBar(s, ay);
+
             // Popover parented to page root (never clipped)
             morePopup = new AvKit.Popup(page, width + AvScreen.SpineInset + AvTokens.Space2);
         }
@@ -183,6 +193,54 @@ namespace WingCommand
             spaceNext.WithTooltip("Wider wing spacing preset.");
             WmcVanillaTheme.ApplyButton(spaceNext, WmcBtnTone.Quiet);
             ids["tac.space.next"] = spaceNext;
+        }
+
+        private void BuildAwacsBar(RectTransform s, float y)
+        {
+            float h = BezelLayout.CmdAwacsBarH;
+            RectTransform rt = Container(s, "TacticalAwacsBar", new Rect(0f, y, width, h));
+            awacsBarRoot = rt.gameObject;
+            Image barBg = AvKit.Panel(rt, new Rect(0f, 0f, width, h), WmcVanillaTheme.SurfaceInert);
+            barBg.raycastTarget = false;
+            AvKit.Outline(rt, new Rect(0f, 0f, width, h), WmcVanillaTheme.Hairline);
+
+            awacsArmBtn = AvStyled.Button(rt, new Rect(4f, -3f, 104f, h - 6f), "AWACS", "btn", () => ExecuteCell(OrderGrid.Awacs),
+                AvButtonStyle.Toggle);
+            awacsArmBtn.WithTooltip("Arm AWACS placement: right-click map to place, or right-drag to set center and radius.");
+            WmcVanillaTheme.ApplyButton(awacsArmBtn, WmcBtnTone.Default, latched: false);
+            ids["tac.awacs.arm"] = awacsArmBtn;
+
+            AvKit.Rule(rt, new Rect(112f, -5f, 1f, h - 10f), WmcVanillaTheme.Hairline);
+
+            awacsRadText = WmcKit.Text(rt, new Rect(116f, 0f, 54f, h), "row-sub", TextAlignmentOptions.Center);
+            awacsRadText.fontSize = 10f;
+            awacsRadText.text = "ORBIT";
+            awacsRadText.color = WmcVanillaTheme.TextMuted;
+
+            for (int i = 0; i < AwacsRules.OrbitPresets.Length; i++)
+            {
+                int k = i;
+                float radius = AwacsRules.OrbitPresets[i];
+                awacsPresetBtns[i] = AvStyled.Button(rt, new Rect(172f + i * 55f, -3f, 52f, h - 6f),
+                    AwacsRules.OrbitPresetLabels[i], "btn", () => SetAwacsOrbitRadius(radius), AvButtonStyle.Toggle);
+                awacsPresetBtns[i].WithTooltip("Set AWACS orbit radius to " + AwacsRules.OrbitLabel(radius) + " (resizes active orbits live).");
+                WmcVanillaTheme.ApplyButton(awacsPresetBtns[i], WmcBtnTone.Pill, latched: false);
+                ids["tac.awacs.r" + i] = awacsPresetBtns[i];
+            }
+
+            awacsMinusBtn = AvStyled.Button(rt, new Rect(396f, -3f, 26f, h - 6f), "-", "btn", () => NudgeAwacsOrbitRadius(-1),
+                AvButtonStyle.Quiet);
+            awacsMinusBtn.WithTooltip("Decrease AWACS orbit radius by 1 km.");
+            WmcVanillaTheme.ApplyButton(awacsMinusBtn, WmcBtnTone.Quiet);
+            ids["tac.awacs.minus"] = awacsMinusBtn;
+
+            awacsPlusBtn = AvStyled.Button(rt, new Rect(425f, -3f, 26f, h - 6f), "+", "btn", () => NudgeAwacsOrbitRadius(1),
+                AvButtonStyle.Quiet);
+            awacsPlusBtn.WithTooltip("Increase AWACS orbit radius by 1 km.");
+            WmcVanillaTheme.ApplyButton(awacsPlusBtn, WmcBtnTone.Quiet);
+            ids["tac.awacs.plus"] = awacsPlusBtn;
+
+            awacsBarRoot.SetActive(false);
         }
 
         private void StepShape(int dir)
@@ -242,22 +300,13 @@ namespace WingCommand
             bool rtbArmed = rtbGate.IsArmed(scopeKey, Time.unscaledTime);
             bool ejArmed = ejGate.IsArmed(scopeKey, Time.unscaledTime);
 
-            // AWACS station entry + orbit size cycler at the top of MORE ›
-            float curAwacsR = WingConfig.DefaultAwacsOrbitRadius;
+            // AWACS station entry at the top of MORE ›
             moreCells.Add(OrderGrid.Awacs);
             moreEntries.Add(new AvKit.PopupEntry(
                 !canAwacs ? "AWACS · N/A" : awacsActive ? "AWACS · ON STATION" : "AWACS STATION",
                 !canAwacs ? awacsDetail : awacsActive ? "reposition" : "arm map",
                 selected: last.Map.Mode == MapMode.Awacs || awacsActive,
                 enabled: last.CanOrder && canAwacs));
-
-            int awacsSizeIdx = moreEntries.Count;
-            moreCells.Add(default);
-            moreEntries.Add(new AvKit.PopupEntry(
-                "AWACS ORBIT · " + AwacsRules.OrbitShortLabel(curAwacsR),
-                "2/5/10/18",
-                selected: false,
-                enabled: last.CanOrder && (canAwacs || awacsActive)));
 
             for (int i = 0; i < baseMore.Length; i++)
             {
@@ -300,8 +349,7 @@ namespace WingCommand
             area.x = body.x + width - 230f;
             morePopup.Show(area, moreEntries, idx =>
             {
-                if (idx == awacsSizeIdx) CycleAwacsOrbitSize();
-                else if (idx == radarIdx) ToggleScopeRadar(radarOn);
+                if (idx == radarIdx) ToggleScopeRadar(radarOn);
                 else if (idx == ejectIdx) AskScopeEject(scopeKey);
                 else if (idx >= 0 && idx < moreCells.Count)
                 {
@@ -414,20 +462,63 @@ namespace WingCommand
                 Waypoint at = Waypoint.At(c.X, c.Z);
                 at.Altitude = mode == MapMode.Awacs ? float.NaN : c.Y;
                 WingTask task = mode == MapMode.Hold ? WingTask.Hold(at, Vec3.HeadingDeg(v))
-                    : mode == MapMode.Awacs ? WingTask.AwacsOrbit(at, orbitRadius: WingConfig.DefaultAwacsOrbitRadius)
+                    : mode == MapMode.Awacs ? WingTask.AwacsOrbit(at, orbitRadius: CurrentAwacsOrbitRadius(last))
                     : WingTask.Orbit(at);
                 if (WingOrders.Run(WingOrder.Tasked(task, last.Scope)).Accepted) last.Map.Disarm();
             });
         }
 
-        private void CycleAwacsOrbitSize()
+        internal static float CurrentAwacsOrbitRadius(WmcContext c)
+        {
+            if (c?.Wing != null && !c.Client)
+            {
+                if (c.Scope.Kind == ScopeKind.Element && c.Wing.IsAwacsElement(c.Scope.Element))
+                {
+                    WingPlanner p = c.Wing.PlannerOf(c.Scope.Element);
+                    if (p?.Current != null && p.Current.OrbitRadius > 0f) return p.Current.OrbitRadius;
+                }
+                if (c.Selection.Count > 0)
+                {
+                    foreach (WingMember m in c.Wing.Members)
+                    {
+                        if (m.Released || !m.Alive || (object)m.Aircraft == null) continue;
+                        if (!c.Selection.Contains(m.Aircraft.persistentID.Id)) continue;
+                        int e = c.Wing.ElementOf(m);
+                        if (!c.Wing.IsAwacsElement(e)) continue;
+                        WingPlanner p = c.Wing.PlannerOf(e);
+                        if (p?.Current != null && p.Current.OrbitRadius > 0f) return p.Current.OrbitRadius;
+                    }
+                }
+                for (int e = 0; e < ElementRoster.MaxElements; e++)
+                {
+                    if (!c.Wing.IsAwacsElement(e)) continue;
+                    WingPlanner p = c.Wing.PlannerOf(e);
+                    if (p?.Current != null && p.Current.OrbitRadius > 0f) return p.Current.OrbitRadius;
+                }
+            }
+            return WingConfig.DefaultAwacsOrbitRadius;
+        }
+
+        internal static int ActiveAwacsTargetElement(WmcContext c) =>
+            c?.Wing != null && !c.Client && c.Scope.Kind == ScopeKind.Element && c.Wing.IsAwacsElement(c.Scope.Element)
+                ? c.Scope.Element
+                : -1;
+
+        private void SetAwacsOrbitRadius(float radius)
         {
             if (Plugin.Settings == null) return;
-            float next = AwacsRules.CycleOrbitPreset(WingConfig.DefaultAwacsOrbitRadius);
-            Plugin.Settings.AwacsOrbitRadius.Value = next;
+            float r = AwacsRules.ClampOrbitRadius(radius);
+            Plugin.Settings.AwacsOrbitRadius.Value = r;
             Plugin.Instance?.Config.Save();
-            last?.Wing?.SetAwacsOrbitRadius(next);
-            WingToast.Show("AWACS orbit size: " + AwacsRules.OrbitLabel(next));
+            last?.Wing?.SetAwacsOrbitRadius(r, ActiveAwacsTargetElement(last));
+            awacsBarKey = int.MinValue;
+            WingToast.Show("AWACS orbit size: " + AwacsRules.OrbitLabel(r));
+        }
+
+        private void NudgeAwacsOrbitRadius(int dir)
+        {
+            float next = AwacsRules.NudgeOrbitRadius(CurrentAwacsOrbitRadius(last), dir);
+            SetAwacsOrbitRadius(next);
         }
 
         private bool AwacsCentroid(out Vec3 pos, out Vec3 vel)
@@ -538,6 +629,53 @@ namespace WingCommand
             }
 
             RefreshQuickBar(c);
+            RefreshAwacsBar(c);
+        }
+
+        private void RefreshAwacsBar(WmcContext c)
+        {
+            if (awacsBarRoot == null) return;
+            ScopeAwacsState(c, out bool canAwacs, out bool awacsActive, out _);
+            bool anyActive = c.Wing != null && !c.Client && c.Wing.HasActiveAwacs;
+            bool show = canAwacs || awacsActive || anyActive;
+            if (awacsBarRoot.activeSelf != show) awacsBarRoot.SetActive(show);
+            if (!show) return;
+
+            bool armedAwacs = c.Map.Mode == MapMode.Awacs;
+            float curR = CurrentAwacsOrbitRadius(c);
+            int key = (c.CanOrder ? 1 : 0) | (canAwacs ? 2 : 0) | (awacsActive ? 4 : 0)
+                | (anyActive ? 8 : 0) | (armedAwacs ? 16 : 0) | (Mathf.RoundToInt(curR) << 5);
+            if (key == awacsBarKey) return;
+            awacsBarKey = key;
+
+            bool canArm = c.CanOrder && canAwacs;
+            awacsArmBtn.SetText(awacsActive ? "AWACS · ON" : "AWACS");
+            awacsArmBtn.SetEnabled(canArm);
+            awacsArmBtn.SetLatched(armedAwacs);
+            WmcVanillaTheme.ApplyButton(awacsArmBtn, armedAwacs || awacsActive ? WmcBtnTone.Primary : WmcBtnTone.Default, armedAwacs);
+
+            bool canSize = c.CanOrder && (canAwacs || awacsActive || anyActive);
+            int presetIdx = AwacsRules.PresetIndex(curR);
+            for (int i = 0; i < awacsPresetBtns.Length; i++)
+            {
+                bool activePreset = i == presetIdx;
+                awacsPresetBtns[i].SetEnabled(canSize);
+                awacsPresetBtns[i].SetLatched(activePreset);
+                WmcVanillaTheme.ApplyButton(awacsPresetBtns[i], WmcBtnTone.Pill, activePreset);
+            }
+
+            if (presetIdx >= 0)
+            {
+                WmcKit.Set(awacsRadText, "ORBIT");
+                awacsRadText.color = WmcVanillaTheme.TextMuted;
+            }
+            else
+            {
+                WmcKit.Set(awacsRadText, AwacsRules.OrbitShortLabel(curR));
+                awacsRadText.color = WmcVanillaTheme.TextAccent;
+            }
+            awacsMinusBtn.SetEnabled(canSize && curR > AwacsRules.MinOrbitRadius + 50f);
+            awacsPlusBtn.SetEnabled(canSize && curR < AwacsRules.MaxOrbitRadius - 50f);
         }
 
         private void RefreshQuickBar(WmcContext c)

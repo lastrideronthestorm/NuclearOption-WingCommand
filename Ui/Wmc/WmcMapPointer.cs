@@ -54,6 +54,16 @@ namespace WingCommand
             return true;
         }
 
+        /// <summary>World coordinates under the cursor without UI raycast or map-rectangle rejection (used while an area
+        /// right-drag that started on the map is actively sizing a radius).</summary>
+        public static bool TryGetWorld(DynamicMap map, out GlobalPosition point)
+        {
+            point = default;
+            if (map == null || map.mapImage == null) return false;
+            point = map.GetCursorCoordinates();
+            return WmcMapOverlay.IsFinite(point.x) && WmcMapOverlay.IsFinite(point.z);
+        }
+
         private const float SelectedPickPixels = 24f;
 
         private static Unit NearestSelected(DynamicMap map, out bool overIcon)

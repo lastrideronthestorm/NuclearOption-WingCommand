@@ -94,7 +94,7 @@ namespace WingCommand
             "Landed helicopters lift off.");
         private static readonly GridCell Rescue = new GridCell(GridOrder.Rescue, "rescue", "RESCUE", GridInput.Now, MapMode.Off,
             "A helicopter picks up a downed pilot.");
-        public static readonly GridCell Awacs = new GridCell(GridOrder.Awacs, "awacs", "AWACS", GridInput.Point, MapMode.Awacs,
+        public static readonly GridCell Awacs = new GridCell(GridOrder.Awacs, "awacs", "AWACS", GridInput.Area, MapMode.Awacs,
             "Right-click or right-drag the map to set AWACS orbit centre and size. HERE orbits overhead now.");
 
         private static readonly GridCell[] Jets =

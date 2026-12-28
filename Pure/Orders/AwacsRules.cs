@@ -55,6 +55,18 @@ namespace WingCommand
             return OrbitPresets[next];
         }
 
+        /// <summary>Steps an AWACS orbit radius up or down to the next whole-kilometre increment (clamped to [MinOrbitRadius, MaxOrbitRadius]).</summary>
+        public static float NudgeOrbitRadius(float current, int delta)
+        {
+            float r = ClampOrbitRadius(current);
+            if (delta == 0) return r;
+            float km = r / 1000f;
+            float nextKm = delta > 0
+                ? (float)Math.Floor(km + 0.05f) + 1f
+                : (float)Math.Ceiling(km - 0.05f) - 1f;
+            return ClampOrbitRadius(nextKm * 1000f);
+        }
+
         public static float CycleOrbitPreset(float current)
         {
             int idx = PresetIndex(current);
