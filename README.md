@@ -52,7 +52,8 @@ when both are installed, Boscali handles the MFD layout.
 ## 📸 Screenshots
 
 <p align="center">
-  <img src="Assets/Screenshots/tactical-map.png" width="100%" alt="Tactical map with the vanilla-themed 3-tab WMC panel docked on the left showing OWL SQUADRON WING SUPPLY, pilot PICKET, airframe catalogue, and launch base selection"><br>
+  <img width="1539" height="963" alt="Captura de pantalla 2026-12-28 092929" src="https://github.com/user-attachments/assets/6cbb7f5b-bc04-4a42-b77a-06ee6c011d15" />
+  <br>
   <sub>Tactical map — vanilla-themed 3-tab WMC panel docked on the bezel (<b>WING › SUPPLY</b> showing custom squadron name <code>OWL SQUADRON</code>, airframe catalogue, and launch base selector)</sub>
 </p>
 
